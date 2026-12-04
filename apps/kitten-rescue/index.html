@@ -253,6 +253,35 @@ body.xmas{background:#f4f9ff}
 .xmas #parade .small{color:#244a8c}
 .xmas #catch{background:linear-gradient(#244a8c,#7fb6e8 70%,#cfe6fb)}
 .xmas .wList h3,.xmas #houseSum{color:#1f6b36}
+/* bedtime: play-time limit set in grown-up settings */
+#ptToast{position:fixed;left:50%;top:14px;z-index:70;transform:translate(-50%,-160%);transition:transform .5s cubic-bezier(.3,1.4,.5,1);display:flex;align-items:center;gap:8px;background:#2b2f6b;color:#fff;font-weight:700;font-size:20px;border-radius:999px;padding:8px 20px 8px 12px;box-shadow:0 5px 0 #171a45;white-space:nowrap;pointer-events:none}
+#ptToast.on{transform:translate(-50%,0)}
+#ptToast svg{width:30px;height:30px}
+#bed{background:linear-gradient(#1b2150,#3b3f8f 62%,#6d5aa8);overflow:hidden;justify-content:flex-start;padding-top:max(96px,13dvh);color:#fff}
+#bed .moon{position:absolute;right:12%;top:2.5dvh;width:64px;height:64px;border-radius:50%;box-shadow:-18px 10px 0 0 #fff3b8;transform:rotate(-20deg)}
+#bed .tw{position:absolute;color:#fff6c8;animation:twinkle 2.4s ease-in-out infinite}
+@keyframes twinkle{50%{opacity:.25;transform:scale(.7)}}
+#bed h2{font-size:clamp(30px,9vw,40px);color:#fff;text-shadow:0 3px 0 #171a45;position:relative;z-index:1}
+#bed .bsay{margin:0;font-size:21px;font-weight:600;text-align:center;max-width:340px;position:relative;z-index:1;text-wrap:balance}
+.bedWrap{position:relative;width:300px;height:300px;margin-top:6px;flex:none}
+.bedWrap .hb{position:absolute;left:10px;right:10px;bottom:40px;height:220px}
+.bedCat{position:absolute;left:62px;bottom:62px;width:176px;transition:transform 1s}
+.bedCat .cat{animation:breathe 3.2s ease-in-out infinite}
+@keyframes breathe{50%{transform:scaleY(1.02) translateY(-2px)}}
+.blanket{position:absolute;left:4px;right:4px;bottom:34px;height:106px;border-radius:40px 40px 14px 14px;transform-origin:50% 100%;transform:scaleY(.28);transition:transform 1.3s cubic-bezier(.3,1.3,.5,1);
+  background:radial-gradient(circle at 20px 20px,#ffd1e2 5px,transparent 6px) 0 0/40px 40px,linear-gradient(#ff8fb6,#ec5d93);box-shadow:inset 0 10px 0 #ffd1e2,0 6px 0 #b93a6c}
+.xmas .blanket{background:radial-gradient(circle at 20px 20px,#fff 4px,transparent 5px) 0 0/40px 40px,repeating-linear-gradient(90deg,#d8343b 0 30px,#c22a31 30px 60px);box-shadow:inset 0 10px 0 #fff,0 6px 0 #8e1b16}
+#bed.tucked .blanket{transform:scaleY(1)}
+#bed.tucked .bedCat{transform:translateY(6px)}
+.bedWrap .ft{position:absolute;left:0;right:0;bottom:0;height:46px}
+.zz{position:absolute;left:58%;top:24%;font-size:34px;font-weight:700;color:#fff;opacity:0;pointer-events:none}
+#bed.tucked .zz{animation:zz 3s ease-out infinite}
+#bed.tucked .zz:nth-child(2){animation-delay:1s;font-size:26px}#bed.tucked .zz:nth-child(3){animation-delay:2s;font-size:20px}
+@keyframes zz{0%{opacity:0;transform:translate(0,0)}20%{opacity:1}100%{opacity:0;transform:translate(60px,-110px) rotate(15deg)}}
+#bed .candy{position:relative;z-index:1}
+#bed .gu{position:absolute;bottom:max(16px,env(safe-area-inset-bottom));min-height:44px;padding:4px 16px;border-radius:22px;background:rgba(255,255,255,.14);color:#e6e3ff;font-size:15px;font-weight:600}
+#bed .rest{font-size:15px;opacity:.75;margin:0;position:absolute;bottom:calc(max(16px,env(safe-area-inset-bottom)) + 52px);text-align:center}
+#bed.tucked #tuckBtn{display:none}
 @media (prefers-reduced-motion:reduce){#snow{display:none}}
 @media (prefers-reduced-motion:reduce){*:not(.ff):not(.marcher):not(.zoom){animation-duration:.01s!important;animation-iteration-count:1!important;transition:none!important}}
 @media (max-width:380px){.wgrid{grid-template-columns:repeat(3,minmax(0,1fr))}.side{width:72px}.side .ring{width:62px;height:62px}}
@@ -361,10 +390,30 @@ body.xmas{background:#f4f9ff}
 
 <div id="snow" aria-hidden="true" hidden></div>
 
+<div id="bed" class="overlay" hidden>
+  <div class="moon" aria-hidden="true"></div>
+  <div id="bedStars" aria-hidden="true"></div>
+  <h2 id="bedTitle">Time for bed!</h2>
+  <p class="bsay" id="bedSay"></p>
+  <div class="bedWrap">
+    <svg class="hb" viewBox="0 0 280 220" aria-hidden="true"><path d="M10 220V70Q10 20 60 20H220Q270 20 270 70V220Z" fill="#a0602e" stroke="#6b3f22" stroke-width="6"/><path d="M40 200V80Q40 50 70 50H210Q240 50 240 80V200" fill="none" stroke="#c98a4b" stroke-width="5"/><ellipse cx="140" cy="168" rx="104" ry="34" fill="#fff" stroke="#d9d2ee" stroke-width="4"/></svg>
+    <div class="bedCat" id="bedCat"></div>
+    <div class="blanket" aria-hidden="true"></div>
+    <svg class="ft" viewBox="0 0 300 46" aria-hidden="true"><rect x="0" y="0" width="300" height="30" rx="10" fill="#a0602e" stroke="#6b3f22" stroke-width="5"/><rect x="10" y="26" width="18" height="20" rx="4" fill="#6b3f22"/><rect x="272" y="26" width="18" height="20" rx="4" fill="#6b3f22"/></svg>
+    <span class="zz">Z</span><span class="zz">z</span><span class="zz">z</span>
+  </div>
+  <button class="candy" id="tuckBtn">Tuck in</button>
+  <p class="rest" id="bedRest"></p>
+  <button class="gu" id="bedGrown" aria-label="Grown-ups: press and hold">Grown-ups: hold here</button>
+</div>
+
+<div id="ptToast" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3a9 9 0 1 0 6 15A8 8 0 0 1 15 3z" fill="#fff3b8"/></svg><span id="ptToastTxt"></span></div>
+
 <div id="settings" class="overlay" hidden>
   <div class="panel" id="panel"></div>
 </div>
 
+<script src="../../assets/playtime.js"></script>
 <script>
 {
 const $=s=>document.getElementById(s);
@@ -463,9 +512,10 @@ function catSVG(id,o={}){
   if(pt==='stripes')s+=`<path d="M88 36l4 14M100 33v16M112 36l-4 14M36 78h12M164 78h-12" fill="none" stroke="${d}" stroke-width="5" stroke-linecap="round"/>`;
   if(pt==='spots')s+=`<circle cx="86" cy="42" r="4" fill="${d}"/><circle cx="100" cy="38" r="4" fill="${d}"/><circle cx="114" cy="42" r="4" fill="${d}"/>`;
   s+=`<ellipse cx="100" cy="106" rx="27" ry="18" fill="${muz}"/>`;
-  s+=`<ellipse cx="72" cy="84" rx="14" ry="16" fill="#2a1a12"/><ellipse cx="128" cy="84" rx="14" ry="16" fill="#2a1a12"/>`;
+  if(o.sleep)s+=`<path d="M59 84q13 12 26 0M115 84q13 12 26 0" fill="none" stroke="#2a1a12" stroke-width="5" stroke-linecap="round"/>`;
+  else{s+=`<ellipse cx="72" cy="84" rx="14" ry="16" fill="#2a1a12"/><ellipse cx="128" cy="84" rx="14" ry="16" fill="#2a1a12"/>`;
   s+=`<ellipse cx="72" cy="91" rx="10" ry="7" fill="${eye}" opacity=".9"/><ellipse cx="128" cy="91" rx="10" ry="7" fill="${eye}" opacity=".9"/>`;
-  s+=`<circle cx="77" cy="78" r="5.5" fill="#fff"/><circle cx="133" cy="78" r="5.5" fill="#fff"/><circle cx="67" cy="92" r="2.4" fill="#fff"/><circle cx="123" cy="92" r="2.4" fill="#fff"/>`;
+  s+=`<circle cx="77" cy="78" r="5.5" fill="#fff"/><circle cx="133" cy="78" r="5.5" fill="#fff"/><circle cx="67" cy="92" r="2.4" fill="#fff"/><circle cx="123" cy="92" r="2.4" fill="#fff"/>`}
   s+=`<ellipse cx="55" cy="105" rx="10" ry="6" fill="#ff7f9e" opacity=".45"/><ellipse cx="145" cy="105" rx="10" ry="6" fill="#ff7f9e" opacity=".45"/>`;
   s+=`<path d="M93 98Q100 93 107 98Q104 105 100 106Q96 105 93 98Z" fill="#ff7f9e"/>`;
   s+=`<path d="M100 106q-4 8-11 5M100 106q4 8 11 5" fill="none" stroke="${pts||b.light&&pt!=='tux'?wh:ln}" stroke-width="2.5" stroke-linecap="round"/>`;
@@ -540,7 +590,7 @@ function confetti(n=70){const cs=X?['#e53935','#2e9b4f','#ffc83d','#ffffff','#e5
 function sparks(el){const r=el.getBoundingClientRect();for(let i=0;i<8;i++){const s=document.createElement('span');s.className='spark';s.textContent='★';s.style.left=r.left+r.width/2-10+'px';s.style.top=r.top+r.height/2-14+'px';const a=i/8*Math.PI*2;s.style.setProperty('--dx',Math.cos(a)*70+'px');s.style.setProperty('--dy',Math.sin(a)*70+'px');document.body.appendChild(s);setTimeout(()=>s.remove(),900)}}
 
 const level=(t=S.treats)=>{let l=0;LEVELS.forEach((v,i)=>{if(t>=v)l=i});return l};
-const petSVG=()=>catSVG(S.petBreed,{wear:S.wear});
+const petSVG=(l,sleep)=>catSVG(S.petBreed,{wear:S.wear,sleep});
 ITEMS.forEach(i=>{if(i.lv&&level()>=i.lv&&!S.items.includes(i.id))S.items.push(i.id)});
 const PRESENT=`<svg viewBox="0 0 100 100" class="cat" aria-hidden="true"><rect x="18" y="44" width="64" height="50" rx="4" fill="#ff5c8a"/><rect x="45" y="44" width="10" height="50" fill="#ffc83d"/><g class="lid"><rect x="12" y="32" width="76" height="16" rx="4" fill="#ff7aa0"/><rect x="45" y="32" width="10" height="16" fill="#ffc83d"/><path d="M50 32C36 12 24 26 50 32C76 26 64 12 50 32Z" fill="#ffc83d" stroke="#e0a800"/></g></svg>`;
 function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id));window.scrollTo(0,0);if(id==='home')renderHome();if(id==='catHouse')renderHouse();if(id==='wardrobe')openWardrobe()}
@@ -616,7 +666,7 @@ $('choices').addEventListener('click',e=>{
   }
 });
 $('hear').addEventListener('click',sayProb);
-$('quit').addEventListener('click',()=>{try{speechSynthesis.cancel()}catch(e){}show('home')});
+$('quit').addEventListener('click',()=>{try{speechSynthesis.cancel()}catch(e){}if(timeUp)return bedtime();show('home')});
 
 function pickLost(){
   const normal=BREEDS.filter(b=>!b.magic),fresh=normal.filter(b=>!S.unlocked.includes(b.id)&&!R.kittens.includes(b.id));
@@ -670,6 +720,7 @@ function finish(perfect,caught){
   $('rTip').textContent=perfect?'Visit the magic wardrobe to dress up your kitten!':`Get all ${n} right on the first try for a Kitten Parade and a magic kitten!`;
   show('results');flyFish(earned);if(newL>oldL||nb){confetti(40);meow(1.2)}
   if(!perfect)speak(`You rescued ${n} kittens!`);
+  if(timeUp)resultsBedtime();
 }
 function fishCatch(done){
   const C=$('catch'),A=$('catchArea'),bar=$('catchBar');C.hidden=false;A.innerHTML='';
@@ -744,9 +795,9 @@ function renderHouse(){
 /* settings, press and hold */
 let holdT=null;const gear=$('gear');
 const holdEnd=()=>{clearTimeout(holdT);gear.classList.remove('hold')};
-gear.addEventListener('pointerdown',e=>{e.preventDefault();gear.classList.add('hold');holdT=setTimeout(()=>{holdEnd();openSettings()},1200)});
+gear.addEventListener('pointerdown',e=>{e.preventDefault();gear.classList.add('hold');holdT=setTimeout(()=>{holdEnd();PlayTime.gate(openSettings)},1200)});
 ['pointerup','pointerleave','pointercancel'].forEach(ev=>gear.addEventListener(ev,holdEnd));
-gear.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openSettings()}});
+gear.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();PlayTime.gate(openSettings)}});
 gear.addEventListener('contextmenu',e=>e.preventDefault());
 let resetArm=false;
 function seg(key,opts){return`<div class="seg">${opts.map(([v,l])=>`<button data-k="${key}" data-v="${v}" class="${String(S.settings[key])===String(v)?'on':''}">${l}</button>`).join('')}</div>`}
@@ -759,10 +810,12 @@ function openSettings(){
   <div><label class="l">Kittens per round</label>${seg('count',[[5,'5'],[10,'10'],[15,'15']])}</div>
   <div><label class="l">Counting fish helper</label>${seg('hint',[['always','Always'],['mistake','After a mistake'],['never','Never']])}</div>
   <div><label class="l">Christmas theme</label>${seg('theme',[['auto','All of December'],['xmas','Always on'],['off','Off']])}</div>
+  <div id="ptBox"></div>
   <div><label class="l">Read problems out loud</label>${seg('voice',[[true,'On'],[false,'Off']])}</div>
   <div><label class="l">Sounds</label>${seg('sound',[[true,'On'],[false,'Off']])}</div>
   <div><button class="soft" id="testSnd">Test sound</button> <span class="small" id="sndInfo"></span></div>
   <div class="row"><button class="soft danger" id="reset">Reset all progress</button><button class="candy" id="done">Done</button></div>`;
+  $('ptBox').appendChild(PlayTime.controls());
   $('settings').hidden=false;
 }
 $('panel').addEventListener('click',e=>{
@@ -777,13 +830,62 @@ $('panel').addEventListener('click',e=>{
   save();
 });
 
-$('playBtn').addEventListener('click',()=>{ctx();startRound()});
-$('again').addEventListener('click',startRound);
-$('rHome').addEventListener('click',()=>show('home'));
+$('playBtn').addEventListener('click',()=>{ctx();if(timeUp)return bedtime();startRound()});
+$('again').addEventListener('click',()=>{if(timeUp)return bedtime();startRound()});
+$('rHome').addEventListener('click',()=>{if(timeUp)return bedtime();show('home')});
+
+/* play-time limit: a minute's warning, the round in progress finishes, then the kitten is tucked into bed */
+let timeUp=false,graceT=null,bedAuto=null,toastT=null;
+function toast(t,ms=5000){$('ptToastTxt').textContent=t;const e=$('ptToast');e.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('on'),ms)}
+function curScreen(){const s=document.querySelector('.screen.on');return s?s.id:'home'}
+function lullaby(){const B=.42;[[330,.5],[330,.5],[392,1.5],[330,.5],[330,.5],[392,1.5],[330,.5],[392,.5],[523,1],[494,1.5],[440,.5],[440,1],[392,2]].reduce((t,[f,d])=>{tone(f,t,d*B+.15,'triangle',.07);tone(f/2,t,d*B,'sine',.04);return t+d*B},.3)}
+function yawn(){tone(500,0,.9,'sine',.08,260);tone(750,0,.6,'triangle',.03,380)}
+function resultsBedtime(){
+  $('again').innerHTML='<svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3a9 9 0 1 0 6 15A8 8 0 0 1 15 3z" fill="#fff"/></svg>Bedtime';
+  $('rTip').textContent=`Time for ${S.petName} to sleep! Open your present, then tap Bedtime.`;
+  setTimeout(()=>speak(`Great job! Now it's time for ${S.petName} to go to bed.`),2500);
+  clearTimeout(bedAuto);bedAuto=setTimeout(bedtime,45000);
+}
+function bedtime(asleep){
+  clearTimeout(graceT);clearTimeout(bedAuto);if(!$('bed').hidden)return;
+  try{speechSynthesis.cancel()}catch(e){}
+  $('ptToast').classList.remove('on');
+  ['parade','catch','settings'].forEach(id=>$(id).hidden=true);
+  $('bedStars').innerHTML=Array.from({length:14},()=>`<span class="tw" style="left:${rand(3,95)}%;top:${rand(2,40)}%;font-size:${rand(10,22)}px;animation-delay:${(Math.random()*2.4).toFixed(2)}s">★</span>`).join('');
+  const B=$('bed');B.classList.remove('tucked');B.hidden=false;
+  $('bedCat').innerHTML=petSVG(0,false);$('bedRest').textContent='';
+  if(asleep)return tuckIn(true);
+  $('bedTitle').textContent="Time's up!";
+  $('bedSay').textContent=`${S.petName} is getting sleepy. Let's tuck ${S.petName} into bed!`;
+  yawn();setTimeout(()=>speak(`Time's up! ${S.petName} is getting sleepy. Let's tuck ${S.petName} into bed!`),400);
+  bedAuto=setTimeout(()=>tuckIn(),25000);
+}
+function tuckIn(quiet){
+  clearTimeout(bedAuto);const B=$('bed');if(B.classList.contains('tucked'))return;
+  B.classList.add('tucked');$('bedCat').innerHTML=petSVG(0,true);
+  $('bedTitle').textContent=`Goodnight, ${S.petName}!`;
+  $('bedSay').textContent=quiet?`Shh... ${S.petName} is sleeping. Come back and play after a rest!`:`Sweet dreams! Come back and play after a rest.`;
+  $('bedRest').textContent=PlayTime.restLine();
+  if(!quiet){lullaby();setTimeout(()=>speak(`Goodnight, ${S.petName}. Sweet dreams!`),300)}
+}
+$('tuckBtn').addEventListener('click',()=>{unlock();tuckIn()});
+$('bedCat').addEventListener('click',()=>{if($('bed').classList.contains('tucked'))tone(330,0,.4,'sine',.05,300);else meow(.8)});
+PlayTime.hold($('bedGrown'),()=>PlayTime.gate(()=>PlayTime.openPanel(()=>{$('bedRest').textContent=PlayTime.restLine()})));
+PlayTime.init({
+  onWarn(){const id=curScreen();toast(id==='play'?'Last round before bed!':'One more minute until bedtime!');if(id!=='play')speak(`One more minute, then ${S.petName} goes to bed!`)},
+  onUp(){
+    timeUp=true;const id=curScreen(),busy=!$('parade').hidden||!$('catch').hidden;
+    if(id==='play'||busy){toast('Finish these kittens, then bedtime!',6000);graceT=setTimeout(bedtime,5*60000)}
+    else if(id==='results')resultsBedtime();
+    else bedtime();
+  },
+  onUnlock(){location.reload()}
+});
 applyTheme();
 $('houseBtn').addEventListener('click',()=>show('catHouse'));
 $('houseBack').addEventListener('click',()=>show('home'));
 renderHome();
+if(PlayTime.locked()){timeUp=true;bedtime(true)}
 }
 </script>
 <script src="../../assets/offline.js"></script>
