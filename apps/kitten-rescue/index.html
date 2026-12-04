@@ -231,6 +231,29 @@ svg{overflow:visible}
 @keyframes wob{from{transform:rotate(-14deg)}to{transform:rotate(14deg)}}
 @keyframes gotit{to{transform:scale(1.9);opacity:0}}
 .plus1{position:absolute;font-size:30px;font-weight:700;color:#fff;text-shadow:0 2px 0 #e2574c;pointer-events:none;animation:float 1s forwards;z-index:4}
+/* christmas theme: on by itself in December, or picked in grown-up settings */
+#snow{position:fixed;inset:0;pointer-events:none;z-index:30;overflow:hidden}
+#snow[hidden]{display:none}
+#snow i{position:absolute;top:-24px;border-radius:50%;background:#fff;box-shadow:0 0 3px rgba(70,120,180,.55);animation:snowfall linear infinite}
+@keyframes snowfall{to{transform:translate(var(--sx),calc(100dvh + 40px))}}
+body.xmas{background:#f4f9ff}
+.xmas .chunky{color:#e8403a;text-shadow:3px 3px 0 #fff,-3px 3px 0 #fff,3px -3px 0 #fff,-3px -3px 0 #fff,0 4px 0 #fff,0 9px 0 #1f7a3a}
+.xmas .top .chunky{text-shadow:2px 2px 0 #fff,-2px 2px 0 #fff,2px -2px 0 #fff,-2px -2px 0 #fff,0 5px 0 #1f7a3a}
+.xmas .title p{color:#1f6b36}
+.xmas .ribbon{background:#2e9b4f;text-shadow:0 2px 0 #1a6331}
+.xmas .meter i{background:repeating-linear-gradient(-45deg,#ff5a4e 0 10px,#fff 10px 18px);box-shadow:inset 0 0 0 2px #e8403a}
+.xmas .choice:nth-child(1){--a:#ff8a80;--b:#e8403a;--c:#a8231c;--t:#8e1b16}
+.xmas .choice:nth-child(2){--a:#7fd99a;--b:#2e9b4f;--c:#1a6331;--t:#14512a}
+.xmas .choice:nth-child(3){--a:#ffe07a;--b:#ffb52a;--c:#cc8400;--t:#a86a00}
+.xmas .choice.right{--a:#a6ec8f;--b:#5cc84a;--c:#3d8f2f;--t:#2f7024}
+.xmas .burst{background:#d9f0e0}
+.xmas .burst g{fill:#fff}
+.xmas #parade{background:linear-gradient(#244a8c,#7fb6e8 60%,#f7fbff 60%)}
+.xmas #parade .notes{color:#ffd54f}
+.xmas #parade .small{color:#244a8c}
+.xmas #catch{background:linear-gradient(#244a8c,#7fb6e8 70%,#cfe6fb)}
+.xmas .wList h3,.xmas #houseSum{color:#1f6b36}
+@media (prefers-reduced-motion:reduce){#snow{display:none}}
 @media (prefers-reduced-motion:reduce){*:not(.ff):not(.marcher):not(.zoom){animation-duration:.01s!important;animation-iteration-count:1!important;transition:none!important}}
 @media (max-width:380px){.wgrid{grid-template-columns:repeat(3,minmax(0,1fr))}.side{width:72px}.side .ring{width:62px;height:62px}}
 @media (max-height:720px){.scene{height:230px}.choice{min-height:90px;font-size:50px}.homeStage{min-height:210px}.title h1{font-size:46px}}
@@ -336,6 +359,8 @@ svg{overflow:visible}
   <div class="carea" id="catchArea"></div>
 </div>
 
+<div id="snow" aria-hidden="true" hidden></div>
+
 <div id="settings" class="overlay" hidden>
   <div class="panel" id="panel"></div>
 </div>
@@ -389,15 +414,21 @@ const ITEMS=[
  {id:'scarf',slot:'neck',name:'Cozy scarf',svg:`<path d="M30 58Q50 70 70 58L70 65Q50 77 30 65Z" fill="#5fa8e0"/><path d="M57 67l3 17 7-2-4-16z" fill="#4a90c8"/><path d="M40 63l2 7M50 66v7M60 63l-2 7" stroke="#fff" stroke-width="2" opacity=".7"/>`},
  {id:'bell',slot:'neck',name:'Jingle bell',lv:5,svg:`<path d="M33 61Q50 69 67 61" stroke="#e53950" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="50" cy="67" r="4" fill="#ffc83d" stroke="#c99000"/>`},
  {id:'pearls',slot:'neck',name:'Pearl necklace',svg:pearls},
+ {id:'santa',slot:'head',name:'Santa hat',xmas:true,svg:`<path d="M35 20C36 6 46-4 58-3C66-2 72 4 74 13L68 15C66 9 63 6 59 7C62 11 64 15 65 20Z" fill="#e53935" stroke="#a8231c" stroke-linejoin="round"/><rect x="32" y="16.5" width="36" height="7" rx="3.5" fill="#fff" stroke="#d6dde6"/><circle cx="71" cy="15" r="4.6" fill="#fff" stroke="#d6dde6"/>`},
+ {id:'antlers',slot:'head',name:'Reindeer antlers',xmas:true,svg:`<g fill="none" stroke="#8a5a3c" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M41 21L37 3M38 10L30 6M37 3L32-4M37 3L41-4"/><path d="M59 21L63 3M62 10L70 6M63 3L68-4M63 3L59-4"/></g><path d="M33 22Q50 15 67 22" stroke="#e53935" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="50" cy="18.6" r="2.6" fill="#ffc83d" stroke="#c99000" stroke-width=".8"/>`},
+ {id:'elf',slot:'head',name:'Elf hat',xmas:true,svg:`<path d="M37 20Q44 2 52-6Q60-10 70-2Q60-4 57 4Q58 13 63 20Z" fill="#2e9b4f" stroke="#1a6331" stroke-linejoin="round"/><path d="M34 23L38 17L42 23L46 17L50 23L54 17L58 23L62 17L66 23Z" fill="#e53935" stroke="#a8231c" stroke-width=".8" stroke-linejoin="round"/><circle cx="70" cy="-2" r="3.4" fill="#ffc83d" stroke="#c99000" stroke-width=".8"/>`},
+ {id:'rudolph',slot:'face',name:'Red reindeer nose',xmas:true,svg:`<circle cx="50" cy="43.4" r="3.6" fill="#e53935" stroke="#a8231c" stroke-width=".8"/><circle cx="48.8" cy="42.2" r="1.1" fill="#fff" opacity=".8"/>`},
+ {id:'candy',slot:'neck',name:'Candy cane scarf',xmas:true,svg:`<path d="M30 58Q50 70 70 58L70 65Q50 77 30 65Z" fill="#e53935"/><path d="M30 61.5Q50 73.5 70 61.5" fill="none" stroke="#fff" stroke-width="7" stroke-dasharray="3.5 4"/><path d="M57 67l3 17 7-2-4-16z" fill="#e53935"/><path d="M58 71l6-1.5M59 76l6-1.5M60 81l6-1.5" stroke="#fff" stroke-width="2.2"/>`},
  {id:'cape',slot:'back',name:'Hero cape',svg:`<path d="M30 54Q16 80 22 97L78 97Q84 80 70 54Z" fill="#e53950" stroke="#b8203a"/>`},
  {id:'wings',slot:'back',name:'Fairy wings',svg:`<ellipse cx="22" cy="56" rx="17" ry="11" fill="#cdeeff" opacity=".9" stroke="#8fcff5" transform="rotate(-25 22 56)"/><ellipse cx="78" cy="56" rx="17" ry="11" fill="#cdeeff" opacity=".9" stroke="#8fcff5" transform="rotate(25 78 56)"/><ellipse cx="24" cy="74" rx="11" ry="7" fill="#ffd6ec" opacity=".9" stroke="#f5a8cc" transform="rotate(20 24 74)"/><ellipse cx="76" cy="74" rx="11" ry="7" fill="#ffd6ec" opacity=".9" stroke="#f5a8cc" transform="rotate(-20 76 74)"/>`}
 ];
 const IT=Object.fromEntries(ITEMS.map(i=>[i.id,i]));
 const SLOTS=[['head','Hats'],['face','Glasses'],['neck','Neck'],['back','Back']];
 const PRAISE=['Purr-fect!','Meow-velous!','Paw-some!','You did it!','Super star!','Clever kitty!','Hooray!','Whisker-tastic!'];
+const PRAISE_X=['Ho ho ho!','Merry meow-mas!','Snow-tastic!','Jingle-purr-fect!','Fa-la-la-meow!'];
 
 const DEF={petName:'Whiskers',petBreed:'ginger',treats:0,rescued:{},unlocked:['ginger','gray','black'],perfects:0,rounds:0,items:[],wear:{},
-  settings:{add:true,sub:false,max:10,count:10,hint:'mistake',voice:true,sound:true}};
+  settings:{add:true,sub:false,max:10,count:10,hint:'mistake',voice:true,sound:true,theme:'auto'}};
 let S=null;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 S=Object.assign(JSON.parse(JSON.stringify(DEF)),S||{});
@@ -448,8 +479,37 @@ const PAW=`<svg viewBox="0 0 24 24" class="paw"><ellipse cx="12" cy="16" rx="6" 
 const BUSH=`<svg viewBox="0 0 200 110" aria-hidden="true"><circle cx="40" cy="62" r="36" fill="#4fa64a"/><circle cx="92" cy="44" r="44" fill="#5cb956"/><circle cx="146" cy="56" r="38" fill="#4fa64a"/><circle cx="184" cy="76" r="24" fill="#5cb956"/><rect x="6" y="60" width="194" height="52" rx="26" fill="#4fa64a"/><circle cx="76" cy="24" r="11" fill="#7fd178"/><circle cx="134" cy="34" r="9" fill="#7fd178"/><circle cx="34" cy="70" r="5.5" fill="#e53950"/><circle cx="45" cy="78" r="5.5" fill="#e53950"/><circle cx="160" cy="62" r="5.5" fill="#e53950"/><circle cx="110" cy="84" r="5.5" fill="#fff"/><circle cx="70" cy="96" r="5.5" fill="#ff8fb3"/><circle cx="178" cy="92" r="5" fill="#ffd45e"/></svg>`;
 const HOUSE=`<svg viewBox="0 0 150 160" aria-hidden="true"><circle cx="86" cy="14" r="7" fill="#fff" opacity=".7"/><circle cx="96" cy="2" r="9" fill="#fff" opacity=".6"/><circle cx="108" cy="-14" r="11" fill="#fff" opacity=".5"/><rect x="74" y="20" width="18" height="34" fill="#a0522d" stroke="#7a3e20" stroke-width="2"/><rect x="14" y="66" width="122" height="90" rx="7" fill="#fff3dc" stroke="#d9b98a" stroke-width="3"/><path d="M0 72L75 12L150 72Z" fill="#e2574c" stroke="#b8403a" stroke-width="3" stroke-linejoin="round"/><path d="M18 64L75 20L132 64" fill="none" stroke="#f08a80" stroke-width="3" stroke-linecap="round"/><path d="M60 156V120a15 15 0 0 1 30 0V156Z" fill="#8a5a3c" stroke="#6b3f22" stroke-width="2"/><circle cx="83" cy="140" r="2.5" fill="#ffc83d"/><rect x="24" y="88" width="26" height="24" rx="4" fill="#ffd45e" stroke="#d9b98a" stroke-width="3"/><rect x="100" y="88" width="26" height="24" rx="4" fill="#ffd45e" stroke="#d9b98a" stroke-width="3"/><path d="M37 88v24M24 100h26M113 88v24M100 100h26" stroke="#d9b98a" stroke-width="2"/><rect x="20" y="112" width="34" height="9" rx="3" fill="#8a5a3c"/><circle cx="27" cy="110" r="4.5" fill="#ff8fb3"/><circle cx="37" cy="109" r="4.5" fill="#fff"/><circle cx="47" cy="110" r="4.5" fill="#ff8fb3"/><rect x="96" y="112" width="34" height="9" rx="3" fill="#8a5a3c"/><circle cx="103" cy="110" r="4.5" fill="#ffd45e"/><circle cx="113" cy="109" r="4.5" fill="#fff"/><circle cx="123" cy="110" r="4.5" fill="#ffd45e"/><circle cx="75" cy="48" r="10" fill="#9fd8ff" stroke="#d9b98a" stroke-width="2.5"/></svg>`;
 const SCENE=`<svg class="sceneBg" viewBox="0 0 390 320" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="gpsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6cc2ff"/><stop offset="1" stop-color="#d9f1ff"/></linearGradient></defs><rect y="-200" width="390" height="520" fill="url(#gpsky)"/><g transform="translate(200 106)"><g fill="#fff3b0" opacity=".6"><rect x="-4" y="-58" width="8" height="22" rx="4"/><rect x="-4" y="36" width="8" height="22" rx="4"/><rect x="-58" y="-4" width="22" height="8" rx="4"/><rect x="36" y="-4" width="22" height="8" rx="4"/><g transform="rotate(45)"><rect x="-4" y="-58" width="8" height="22" rx="4"/><rect x="-4" y="36" width="8" height="22" rx="4"/><rect x="-58" y="-4" width="22" height="8" rx="4"/><rect x="36" y="-4" width="22" height="8" rx="4"/></g></g><circle r="26" fill="#ffe45e"/><circle cx="-8" cy="-3" r="3" fill="#8a5a1c"/><circle cx="8" cy="-3" r="3" fill="#8a5a1c"/><path d="M-7 7q7 6 14 0" fill="none" stroke="#8a5a1c" stroke-width="2.5" stroke-linecap="round"/></g><g fill="#fff"><circle cx="54" cy="104" r="14"/><circle cx="74" cy="96" r="19"/><circle cx="96" cy="104" r="13"/><rect x="40" y="104" width="68" height="14" rx="7"/><circle cx="300" cy="96" r="12"/><circle cx="318" cy="90" r="16"/><circle cx="336" cy="98" r="11"/><rect x="288" y="98" width="58" height="12" rx="6"/></g><path d="M0 190C60 150 140 155 200 180C260 155 330 145 390 165L390 320L0 320Z" fill="#b6e39a"/><g><circle cx="168" cy="172" r="16" fill="#5fb34a"/><circle cx="190" cy="166" r="20" fill="#55a842"/><circle cx="212" cy="174" r="14" fill="#5fb34a"/></g><path d="M0 230C100 205 260 205 390 222L390 320L0 320Z" fill="#8fd273"/><path d="M60 330C110 290 190 278 300 262" fill="none" stroke="#f1d9a8" stroke-width="22" stroke-linecap="round"/><path d="M60 330C110 290 190 278 300 262" fill="none" stroke="#fff3d6" stroke-width="4" stroke-dasharray="6 14" stroke-linecap="round"/><g fill="#fff"><circle cx="24" cy="300" r="4"/><circle cx="230" cy="306" r="4"/><circle cx="372" cy="306" r="4"/></g><g fill="#ffd45e"><circle cx="250" cy="290" r="3.5"/><circle cx="160" cy="312" r="3.5"/></g></svg>`;
-$('sceneBg').outerHTML=SCENE;
-$('b2').innerHTML=BUSH;$('b3').innerHTML=BUSH;$('house').insertAdjacentHTML('afterbegin',HOUSE);
+/* christmas versions of the pictures */
+const PINE=(x,y,k=1,lights=true)=>`<g transform="translate(${x} ${y}) scale(${k})"><rect x="-4" y="-2" width="8" height="12" fill="#7a4a2a"/><path d="M0-62L-22-30H-12L-28-6H28L12-30H22Z" fill="#2f7a46" stroke="#1f5c33" stroke-width="2" stroke-linejoin="round"/><path d="M0-62L-14-42Q-7-38 0-44Q7-38 14-42ZM-17-24Q-8-20 0-26Q8-20 17-24L12-30H-12Z" fill="#fff"/>${lights?`<g><circle cx="-10" cy="-14" r="2.6" fill="#ff5a4e"/><circle cx="8" cy="-17" r="2.6" fill="#ffd54f"/><circle cx="-3" cy="-36" r="2.4" fill="#5fa8e0"/><circle cx="16" cy="-10" r="2.4" fill="#ff8fb3"/><circle cx="-18" cy="-9" r="2.4" fill="#ffd54f"/></g><path d="M0-71l2.4 5 5.4.6-4 3.6 1.1 5.3L0-59.2l-4.9 2.7 1.1-5.3-4-3.6 5.4-.6z" fill="#ffc83d" stroke="#d99a00" stroke-width="1"/>`:''}</g>`;
+const SNOWMAN=(x,y,k=1)=>`<g transform="translate(${x} ${y}) scale(${k})"><circle cy="-18" r="20" fill="#fff" stroke="#c9dcee" stroke-width="2"/><circle cy="-48" r="14" fill="#fff" stroke="#c9dcee" stroke-width="2"/><circle cx="-5" cy="-51" r="1.8" fill="#2a1a12"/><circle cx="5" cy="-51" r="1.8" fill="#2a1a12"/><path d="M0-47l11 3-11 2z" fill="#ff8a2a"/><path d="M-12-37Q0-31 12-37" stroke="#e53935" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M6-35l3 12" stroke="#e53935" stroke-width="5" stroke-linecap="round"/><rect x="-10" y="-70" width="20" height="10" fill="#2d2d36"/><rect x="-14" y="-62" width="28" height="4" rx="2" fill="#2d2d36"/><circle cy="-24" r="2" fill="#2a1a12"/><circle cy="-14" r="2" fill="#2a1a12"/><path d="M-19-28L-34-40M19-28L34-40" stroke="#7a4a2a" stroke-width="2.5" stroke-linecap="round"/></g>`;
+const GIFTS=(x,y)=>`<g transform="translate(${x} ${y})"><rect x="-22" y="-14" width="20" height="14" rx="2" fill="#e53935"/><rect x="-14" y="-14" width="4" height="14" fill="#ffc83d"/><rect x="0" y="-18" width="18" height="18" rx="2" fill="#5fa8e0"/><rect x="7" y="-18" width="4" height="18" fill="#fff"/><rect x="-6" y="-8" width="12" height="8" rx="1.5" fill="#2e9b4f"/><rect x="-1" y="-8" width="2.5" height="8" fill="#ffd54f"/></g>`;
+const BG_X=`<defs><linearGradient id="gskyx" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fb6e8"/><stop offset=".62" stop-color="#eaf4ff"/></linearGradient></defs>
+<rect width="390" height="844" fill="url(#gskyx)"/>
+<g fill="#fff" opacity=".85"><circle cx="60" cy="220" r="22"/><circle cx="88" cy="210" r="28"/><circle cx="118" cy="222" r="20"/><rect x="40" y="220" width="96" height="22" rx="11"/><circle cx="250" cy="170" r="16"/><circle cx="272" cy="162" r="22"/><circle cx="296" cy="172" r="15"/><rect x="236" y="170" width="74" height="16" rx="8"/></g>
+<path d="M0 470C70 420 150 430 210 460C270 430 340 420 390 445L390 844L0 844Z" fill="#dcebf8"/>
+<path d="M0 520C90 480 170 495 240 520C300 500 350 495 390 505L390 844L0 844Z" fill="#eef6fd"/>
+<g><rect x="48" y="452" width="40" height="32" rx="3" fill="#fff3dc"/><path d="M42 456L68 432L94 456Z" fill="#e2574c"/><path d="M41 457L68 431L95 457" fill="none" stroke="#fff" stroke-width="6" stroke-linejoin="round"/><rect x="63" y="468" width="10" height="16" rx="5" fill="#8a5a3c"/><circle cx="56" cy="466" r="4" fill="#ffd45e"/><circle cx="81" cy="466" r="4" fill="#ffd45e"/></g>
+${PINE(342,486,.85)}${PINE(18,520,.6,false)}${PINE(370,520,.55,false)}
+<path d="M0 580C100 556 290 556 390 580L390 844L0 844Z" fill="#fbfdff"/>
+<path d="M0 580C100 556 290 556 390 580" fill="none" stroke="#d6e6f5" stroke-width="3"/>
+${GIFTS(336,604)}
+<g fill="#cfe2f4"><circle cx="40" cy="610" r="4"/><circle cx="352" cy="650" r="4"/><circle cx="330" cy="760" r="4"/><circle cx="30" cy="790" r="4"/><circle cx="62" cy="640" r="3"/><circle cx="18" cy="700" r="3"/><circle cx="372" cy="800" r="3"/></g>`;
+const SCENE_X=`<svg class="sceneBg" viewBox="0 0 390 320" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="gpskyx" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fb6e8"/><stop offset="1" stop-color="#eaf4ff"/></linearGradient></defs><rect y="-200" width="390" height="520" fill="url(#gpskyx)"/><g fill="#fff" opacity=".9"><circle cx="54" cy="104" r="14"/><circle cx="74" cy="96" r="19"/><circle cx="96" cy="104" r="13"/><rect x="40" y="104" width="68" height="14" rx="7"/><circle cx="300" cy="96" r="12"/><circle cx="318" cy="90" r="16"/><circle cx="336" cy="98" r="11"/><rect x="288" y="98" width="58" height="12" rx="6"/></g><path d="M0 190C60 150 140 155 200 180C260 155 330 145 390 165L390 320L0 320Z" fill="#dcebf8"/>${PINE(150,184,.7,false)}${PINE(178,178,.95)}${PINE(208,186,.6,false)}<path d="M0 230C100 205 260 205 390 222L390 320L0 320Z" fill="#f4f9ff"/>${SNOWMAN(232,236,.8)}<path d="M60 330C110 290 190 278 300 262" fill="none" stroke="#d8e7f5" stroke-width="22" stroke-linecap="round"/><path d="M60 330C110 290 190 278 300 262" fill="none" stroke="#fff" stroke-width="4" stroke-dasharray="6 14" stroke-linecap="round"/><g fill="#cfe2f4"><circle cx="24" cy="300" r="4"/><circle cx="372" cy="306" r="4"/><circle cx="160" cy="312" r="3.5"/></g></svg>`;
+const BUSH_X=`<svg viewBox="0 0 200 110" aria-hidden="true"><circle cx="40" cy="62" r="36" fill="#2f8a4a"/><circle cx="92" cy="44" r="44" fill="#3a9a55"/><circle cx="146" cy="56" r="38" fill="#2f8a4a"/><circle cx="184" cy="76" r="24" fill="#3a9a55"/><rect x="6" y="60" width="194" height="52" rx="26" fill="#2f8a4a"/><path d="M10 52Q14 26 40 26Q52 4 92 0Q132 4 140 20Q172 18 180 54Q170 46 160 52Q150 40 136 46Q122 34 108 42Q92 30 76 40Q60 32 50 44Q36 38 22 52Q16 46 10 52Z" fill="#fff"/><path d="M168 64Q186 50 204 70Q196 66 188 70Q180 62 168 64Z" fill="#fff"/><g fill="#e53935"><circle cx="34" cy="70" r="5.5"/><circle cx="45" cy="78" r="5.5"/><circle cx="40" cy="84" r="5"/><circle cx="160" cy="70" r="5.5"/><circle cx="170" cy="76" r="5"/><circle cx="110" cy="84" r="5.5"/><circle cx="100" cy="80" r="5"/></g><g fill="#1f6b36"><path d="M48 70q8-8 16 0q-8 8-16 0z"/><path d="M118 80q8-8 16 0q-8 8-16 0z"/></g></svg>`;
+const HOUSE_X=HOUSE.replace(/<\/svg>$/,`<rect x="71" y="16" width="24" height="8" rx="4" fill="#fff"/><path d="M-2 72L75 10L152 72" fill="none" stroke="#fff" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/><g fill="#fff"><path d="M20 70l3 9 3-9z"/><path d="M44 51l3 9 3-9z"/><path d="M104 51l3 9 3-9z"/><path d="M126 68l3 9 3-9z"/></g><path d="M14 78Q42 88 75 78Q108 88 136 78" fill="none" stroke="#2f7a46" stroke-width="2"/><g><circle cx="24" cy="81" r="3.4" fill="#ff5a4e"/><circle cx="42" cy="84" r="3.4" fill="#ffd54f"/><circle cx="60" cy="82" r="3.4" fill="#5fa8e0"/><circle cx="90" cy="82" r="3.4" fill="#ff5a4e"/><circle cx="108" cy="84" r="3.4" fill="#ffd54f"/><circle cx="126" cy="81" r="3.4" fill="#5fa8e0"/></g><circle cx="75" cy="126" r="9" fill="none" stroke="#2e9b4f" stroke-width="5"/><circle cx="70" cy="122" r="1.8" fill="#e53935"/><circle cx="81" cy="127" r="1.8" fill="#e53935"/><path d="M75 117l-5-4v8zM75 117l5-4v8z" fill="#e53935"/></svg>`);
+const BG_DEF=$('bg').innerHTML;
+let X=false;
+function makeSnow(){const sn=$('snow');if(sn.childElementCount)return;sn.innerHTML=Array.from({length:36},()=>{const z=rand(4,10);return`<i style="left:${rand(0,100)}%;width:${z}px;height:${z}px;opacity:${(.6+Math.random()*.4).toFixed(2)};--sx:${rand(-40,40)}px;animation-duration:${(6+Math.random()*7).toFixed(1)}s;animation-delay:-${(Math.random()*12).toFixed(1)}s"></i>`}).join('')}
+function applyTheme(){
+  X=S.settings.theme==='xmas'||(S.settings.theme==='auto'&&new Date().getMonth()===11);
+  document.body.classList.toggle('xmas',X);
+  $('bg').innerHTML=X?BG_X:BG_DEF;
+  const sb=$('scene').querySelector('.sceneBg')||$('sceneBg');sb.outerHTML=X?SCENE_X:SCENE;
+  $('b2').innerHTML=$('b3').innerHTML=X?BUSH_X:BUSH;
+  const h=$('house'),old=h.querySelector('svg');if(old)old.remove();h.insertAdjacentHTML('afterbegin',X?HOUSE_X:HOUSE);
+  if(X)makeSnow();$('snow').hidden=!X;
+  document.querySelector('.title p').textContent=X?'a merry math adventure':'a purr-fect math adventure';
+}
 
 /* sound */
 let ac=null;
@@ -472,10 +532,11 @@ function tone(f,t0,dur,type='sine',vol=.18,f2){const a=ctx();if(!a||!S.settings.
 function meow(p=1){const a=ctx();if(!a||!S.settings.sound)return;const o=a.createOscillator(),g=a.createGain(),lp=a.createBiquadFilter(),t=a.currentTime;o.type='sawtooth';lp.type='lowpass';lp.frequency.value=1700;o.frequency.setValueAtTime(560*p,t);o.frequency.linearRampToValueAtTime(920*p,t+.15);o.frequency.linearRampToValueAtTime(620*p,t+.45);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.16,t+.05);g.gain.setValueAtTime(.16,t+.3);g.gain.exponentialRampToValueAtTime(.0001,t+.5);o.connect(lp).connect(g).connect(a.destination);o.start(t);o.stop(t+.55)}
 const ding=()=>{tone(880,0,.15);tone(1320,.1,.3)};
 const boop=()=>tone(320,0,.3,'sine',.18,200);
-function tune(){const n=[523,659,784,659,698,880,784,0,659,784,1047,988,880,784,698,659,523];n.forEach((f,i)=>f&&tone(f,i*.32,.28,'square',.05))}
+function tune(){if(X){[[659,1],[659,1],[659,2],[659,1],[659,1],[659,2],[659,1],[784,1],[523,1.5],[587,.5],[659,4]].reduce((t,[f,d])=>{tone(f,t,d*.22,'square',.05);tone(f*2,t,.08,'triangle',.03);return t+d*.24},0);return}
+  const n=[523,659,784,659,698,880,784,0,659,784,1047,988,880,784,698,659,523];n.forEach((f,i)=>f&&tone(f,i*.32,.28,'square',.05))}
 function speak(t){if(!S.settings.voice||!('speechSynthesis' in window))return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.rate=.9;u.pitch=1.15;speechSynthesis.speak(u)}catch(e){}}
 
-function confetti(n=70){const cs=['#ff8a3d','#ffc83d','#7cd36b','#5fa8e0','#ff8fa3','#b9a3f0'];for(let i=0;i<n;i++){const c=document.createElement('i');c.className='conf';c.style.left=Math.random()*100+'vw';c.style.background=cs[i%cs.length];c.style.animationDuration=(2+Math.random()*2.5)+'s';c.style.animationDelay=Math.random()*.8+'s';document.body.appendChild(c);setTimeout(()=>c.remove(),5500)}}
+function confetti(n=70){const cs=X?['#e53935','#2e9b4f','#ffc83d','#ffffff','#e53935','#7fd99a']:['#ff8a3d','#ffc83d','#7cd36b','#5fa8e0','#ff8fa3','#b9a3f0'];for(let i=0;i<n;i++){const c=document.createElement('i');c.className='conf';c.style.left=Math.random()*100+'vw';c.style.background=cs[i%cs.length];c.style.animationDuration=(2+Math.random()*2.5)+'s';c.style.animationDelay=Math.random()*.8+'s';document.body.appendChild(c);setTimeout(()=>c.remove(),5500)}}
 function sparks(el){const r=el.getBoundingClientRect();for(let i=0;i<8;i++){const s=document.createElement('span');s.className='spark';s.textContent='★';s.style.left=r.left+r.width/2-10+'px';s.style.top=r.top+r.height/2-14+'px';const a=i/8*Math.PI*2;s.style.setProperty('--dx',Math.cos(a)*70+'px');s.style.setProperty('--dy',Math.sin(a)*70+'px');document.body.appendChild(s);setTimeout(()=>s.remove(),900)}}
 
 const level=(t=S.treats)=>{let l=0;LEVELS.forEach((v,i)=>{if(t>=v)l=i});return l};
@@ -526,7 +587,7 @@ function nextQ(){
   const L=$('lost');L.style.transition='none';L.className='lost';L.style.left=rand(0,1)?'7%':'35%';L.innerHTML=catSVG(R.breed);void L.offsetWidth;L.style.transition='';
   $('scene').querySelectorAll('.newb').forEach(n=>n.remove());
   setTimeout(()=>{L.classList.add('up');tone(420,0,.18,'sine',.12,900);setTimeout(()=>meow(.95+Math.random()*.4),250)},250);
-  $('say').textContent=R.i===0?'A kitten is lost! Help it get home!':['Another lost kitten!','Here comes another one!','Meow? Can you help me?'][rand(0,2)];
+  $('say').textContent=R.i===0?(X?'A kitten is lost in the snow! Help it get home!':'A kitten is lost! Help it get home!'):['Another lost kitten!','Here comes another one!','Meow? Can you help me?'][rand(0,2)];
   $('prob').textContent=`${R.p.a} ${R.p.op==='+'?'+':'−'} ${R.p.b} = ?`;
   $('fish').innerHTML='';if(S.settings.hint==='always')showFish();
   $('choices').innerHTML=R.p.choices.map(c=>`<button class="choice" data-v="${c}">${c}</button>`).join('');
@@ -541,7 +602,7 @@ $('choices').addEventListener('click',e=>{
     let isNew=false;if(!S.unlocked.includes(R.breed)){S.unlocked.push(R.breed);isNew=true}save();
     R.streak=first?R.streak+1:0;
     const st=$('streak');st.textContent=R.streak>=2?`★ ${R.streak} in a row!`:'';st.classList.remove('hot');void st.offsetWidth;if(R.streak>=2)st.classList.add('hot');
-    const pr=PRAISE[rand(0,PRAISE.length-1)];$('say').textContent=pr;speak(pr);ding();meow(.85+Math.random()*.5);sparks(btn);
+    const PR=X?PRAISE.concat(PRAISE_X,PRAISE_X):PRAISE,pr=PR[rand(0,PR.length-1)];$('say').textContent=pr;speak(pr);ding();meow(.85+Math.random()*.5);sparks(btn);
     if(R.streak&&R.streak%3===0)zoomies();
     if(isNew){const nb=BREEDS.find(b=>b.id===R.breed).name;$('scene').insertAdjacentHTML('beforeend',`<div class="newb">NEW kitten: ${nb}!</div>`);$('say').textContent=`New kitten! Meet ${nb}!`;setTimeout(()=>speak(`A new kitten! Meet ${nb}!`),700);confetti(25)}
     $('prob').textContent=`${R.p.a} ${R.p.op==='+'?'+':'−'} ${R.p.b} = ${R.p.ans}`;
@@ -583,7 +644,7 @@ function finish(perfect,caught){
   if(perfect){S.perfects++;nb=BREEDS.find(b=>b.magic&&!S.unlocked.includes(b.id));if(nb)S.unlocked.push(nb.id)}
   const newL=level(),lvItems=ITEMS.filter(i=>i.lv&&i.lv<=newL&&!S.items.includes(i.id));
   lvItems.forEach(i=>S.items.push(i.id));
-  const pool=ITEMS.filter(i=>!i.lv&&!S.items.includes(i.id)),gift=pool.length?pool[rand(0,pool.length-1)]:null;
+  const pool=ITEMS.filter(i=>!i.lv&&!S.items.includes(i.id)&&(!i.xmas||X)),xp=pool.filter(i=>i.xmas),pp=xp.length&&Math.random()<.6?xp:pool,gift=pp.length?pp[rand(0,pp.length-1)]:null;
   if(gift)S.items.push(gift.id);else S.treats+=5;
   save();
   $('rTitle').textContent=perfect?'Purr-fect!':`${n} kittens home!`;
@@ -656,9 +717,9 @@ function parade(kits,done){
 function openWardrobe(){const w=$('wbox');w.classList.remove('open');renderWardrobe();setTimeout(()=>{w.classList.add('open');tone(392,0,.3,'triangle',.1);tone(523,.2,.4,'triangle',.1)},350)}
 function renderWardrobe(){
   $('wPet').innerHTML=petSVG();
-  let h=SLOTS.map(([slot,label])=>`<h3>${label}</h3><div class="wgrid">`+ITEMS.filter(i=>i.slot===slot).map(i=>S.items.includes(i.id)
+  let h=SLOTS.map(([slot,label])=>`<h3>${label}</h3><div class="wgrid">`+ITEMS.filter(i=>i.slot===slot&&(!i.xmas||X||S.items.includes(i.id))).map(i=>S.items.includes(i.id)
     ?`<button class="wi${S.wear[slot]===i.id?' on':''}" data-i="${i.id}">${catSVG(S.petBreed,{wear:{[slot]:i.id}})}<span>${i.name}</span></button>`
-    :`<div class="wi locked">${PRESENT}<span>${i.lv?'Grow bigger!':'In a present'}</span></div>`).join('')+'</div>').join('');
+    :`<div class="wi locked">${PRESENT}<span>${i.lv?'Grow bigger!':i.xmas?'Christmas present':'In a present'}</span></div>`).join('')+'</div>').join('');
   h+=`<h3>Fur coat</h3><div class="wgrid">`+S.unlocked.map(id=>`<button class="wi${S.petBreed===id?' on':''}" data-c="${id}">${catSVG(id)}<span>${BREEDS.find(b=>b.id===id).name}</span></button>`).join('')+'</div>';
   $('wList').innerHTML=h;
 }
@@ -697,6 +758,7 @@ function openSettings(){
   <div><label class="l">Numbers up to</label>${seg('max',[[5,'5'],[10,'10'],[15,'15'],[20,'20']])}</div>
   <div><label class="l">Kittens per round</label>${seg('count',[[5,'5'],[10,'10'],[15,'15']])}</div>
   <div><label class="l">Counting fish helper</label>${seg('hint',[['always','Always'],['mistake','After a mistake'],['never','Never']])}</div>
+  <div><label class="l">Christmas theme</label>${seg('theme',[['auto','All of December'],['xmas','Always on'],['off','Off']])}</div>
   <div><label class="l">Read problems out loud</label>${seg('voice',[[true,'On'],[false,'Off']])}</div>
   <div><label class="l">Sounds</label>${seg('sound',[[true,'On'],[false,'Off']])}</div>
   <div><button class="soft" id="testSnd">Test sound</button> <span class="small" id="sndInfo"></span></div>
@@ -707,7 +769,7 @@ $('panel').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const st=S.settings;
   const nm=$('nm');if(nm&&nm.value.trim())S.petName=nm.value.trim();
   if(b.dataset.t){st[b.dataset.t]=!st[b.dataset.t];if(!st.add&&!st.sub)st.add=true;openSettings()}
-  else if(b.dataset.k){let v=b.dataset.v;v=v==='true'?true:v==='false'?false:isNaN(v)?v:+v;st[b.dataset.k]=v;openSettings()}
+  else if(b.dataset.k){let v=b.dataset.v;v=v==='true'?true:v==='false'?false:isNaN(v)?v:+v;st[b.dataset.k]=v;if(b.dataset.k==='theme')applyTheme();openSettings()}
   else if(b.id==='reset'){if(!resetArm){resetArm=true;b.textContent='Tap again to erase everything';return}const keep=S.settings;S=JSON.parse(JSON.stringify(DEF));S.settings=keep;save();openSettings();renderHome()}
   else if(b.id==='testSnd'){unlock();const was=S.settings.sound;S.settings.sound=true;meow();ding();S.settings.sound=was;const v=S.settings.voice;S.settings.voice=true;speak('Meow! Can you hear me?');S.settings.voice=v;$('sndInfo').textContent='Sound engine: '+(ac?ac.state:'not available');return}
   else if(b.id==='done'){const n=$('nm').value.trim();if(n)S.petName=n;save();$('settings').hidden=true;renderHome()}
@@ -718,6 +780,7 @@ $('panel').addEventListener('click',e=>{
 $('playBtn').addEventListener('click',()=>{ctx();startRound()});
 $('again').addEventListener('click',startRound);
 $('rHome').addEventListener('click',()=>show('home'));
+applyTheme();
 $('houseBtn').addEventListener('click',()=>show('catHouse'));
 $('houseBack').addEventListener('click',()=>show('home'));
 renderHome();
