@@ -15,7 +15,7 @@
  *   PlayTime.limit()                         minutes, 0 = off
  *   PlayTime.gate(fn)                        run fn after the grown-up question (skipped when no limit)
  *   PlayTime.controls()                      a settings block to put in a game's own grown-up panel
- *   PlayTime.openPanel()                     the grown-up panel: more time, limit and rest
+ *   PlayTime.openPanel(onClose, extra)       the grown-up panel: more time, limit and rest (extra: a game's own settings block, shown first)
  *   PlayTime.hold(el, fn)                    press and hold el for 1.2 seconds to run fn
  *   PlayTime.restLine()                      grown-up text saying when play opens again
  *   PlayTime.left()                          ms of play left, or null when there is no limit or play is resting
@@ -262,13 +262,14 @@
     return box;
   }
 
-  function openPanel(onClose) {
+  function openPanel(onClose, extra) {
     var s = load();
     var more = s.limit || s.lock ?
       '<div><span class="pt-l">' + (s.lock ? 'Let them play a bit more' : 'Add time to this session') + '</span><div class="pt-row">' +
       '<button class="pt-btn" data-more="5">+5 min</button><button class="pt-btn" data-more="10">+10 min</button><button class="pt-btn" data-more="15">+15 min</button>' +
       '<button class="pt-btn" data-more="0">Start fresh</button></div></div>' : '';
     var m = modal('<h2>Grown-ups</h2>' + more + '<div id="ptCtl"></div><button class="pt-btn pt-go" id="ptDone" style="min-height:52px;font-size:20px">Done</button>');
+    if (extra) m.querySelector('#ptCtl').before(extra);
     m.querySelector('#ptCtl').appendChild(controls());
     m.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;

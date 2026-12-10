@@ -87,7 +87,7 @@ button{font:inherit;cursor:pointer;border:0;touch-action:none}
   <h1>Dino Truck Smash!</h1>
   <p id="xmasTag">&#10052; Snowy Christmas &#10052;</p>
   <button id="go" aria-label="Start">GO!</button>
-  <p>For grown-ups: tap anywhere (or press any key) to jump, and each jump plays the next note of Twinkle Twinkle. Hold a finger down for turbo. The truck squashes cars, bursts gift boxes and pops balloons all by itself. Ramps do flips, mud makes the truck messy (rainbow button washes it), and every 8 stars brings fireworks and a new time of day. Green button makes Dino roar, yellow button honks, rainbow button changes colour. Nothing can go wrong. Hold the gear for a play-time limit. All of December it snows, the tune is Jingle Bells and the truck wears antlers.</p>
+  <p>For grown-ups: tap anywhere (or press any key) to jump, and each jump plays the next note of Twinkle Twinkle. Hold a finger down for turbo. The truck squashes cars, bursts gift boxes and pops balloons all by itself. Ramps do flips, mud makes the truck messy (rainbow button washes it), and every 8 stars brings fireworks and a new time of day. Green button makes Dino roar, yellow button honks, rainbow button changes colour. Nothing can go wrong. Hold the gear for a play-time limit. All of December it snows, the tune is Jingle Bells and the truck wears antlers (turn that on or off with the gear).</p>
   <a class="home" href="../../">&larr; More games and apps</a>
 </div>
 <div id="parked" hidden>
@@ -101,9 +101,11 @@ button{font:inherit;cursor:pointer;border:0;touch-action:none}
 <script>
 {
 const cv=document.getElementById('c'),cx=cv.getContext('2d');
-/* christmas: all of December, or force with ?xmas=1 / ?xmas=0 */
-const XQ=new URLSearchParams(location.search).get('xmas'),X=XQ==='1'||(XQ!=='0'&&new Date().getMonth()===11);
-document.body.classList.toggle('xmas',X);
+/* christmas: grown-up setting (all of December by default); ?xmas=1 / ?xmas=0 forces it */
+const XQ=new URLSearchParams(location.search).get('xmas'),TKEY='dinoTruck.theme';
+function themePref(){try{return localStorage.getItem(TKEY)||'auto'}catch(e){return'auto'}}
+function themeOn(){if(XQ==='1')return true;if(XQ==='0')return false;const t=themePref();return t==='xmas'||(t==='auto'&&new Date().getMonth()===11)}
+let X=themeOn();document.body.classList.toggle('xmas',X);
 const COL=['#ff3b30','#ff9500','#ffd60a','#34c759','#0a84ff','#bf5af2','#ff2d92'];
 const CNAME=['Red!','Orange!','Yellow!','Green!','Blue!','Purple!','Pink!'];
 const CARC=['#0a84ff','#34c759','#ff9500','#bf5af2','#ff2d92','#5ac8fa','#ffd60a'];
@@ -112,8 +114,8 @@ let tx,ty,vy=0,onGround=true,sq=0,wa=0,ci=0,blink=0,celeb=0,boost=0,spawnD=200,k
 const mud=[],birds=[],skyStars=[];
 for(let i=0;i<5;i++)birds.push({x:Math.random()*1200,by:.12+Math.random()*.25,y:0,sc:0,ph:Math.random()*6});
 for(let i=0;i<40;i++)skyStars.push({x:Math.random(),y:Math.random()*.6,r:1+Math.random()*2,p:Math.random()*6});
-const TUNE=X?[659,659,659,659,659,659,659,784,523,587,659,698,698,698,698,698,659,659,659,659,587,587,659,587,784,659,659,659,659,659,659,659,784,523,587,659,698,698,698,698,698,659,659,659,784,784,698,587,523]
-  :[523,523,784,784,880,880,784,698,698,659,659,587,587,523,784,784,698,698,659,659,587,784,784,698,698,659,659,587];
+const TUNE_X=[659,659,659,659,659,659,659,784,523,587,659,698,698,698,698,698,659,659,659,659,587,587,659,587,784,659,659,659,659,659,659,659,784,523,587,659,698,698,698,698,698,659,659,659,784,784,698,587,523];
+const TUNE_N=[523,523,784,784,880,880,784,698,698,659,659,587,587,523,784,784,698,698,659,659,587,784,784,698,698,659,659,587];
 const flakes=[];
 const objs=[],parts=[],clouds=[];
 for(let i=0;i<6;i++)clouds.push({x:Math.random()*1600,y:.06+Math.random()*.28,s:.7+Math.random()*.7});
@@ -152,7 +154,7 @@ const sfx={
   bells(){for(let i=0;i<10;i++){const f=R(2300,3300);tone('triangle',f,f*.98,.16,.06,.05+i*.055)}},
   paint(){[523,659,784,1047,1319].forEach((f,i)=>tone('sine',f,f,.2,.22,i*.06))},
   roar(){noise(.9,.55,700);tone('sawtooth',190,70,.85,.22);tone('square',130,55,.9,.12);tone('sawtooth',260,120,.5,.08,.05)},
-  note(){const n=TUNE[noteI++%TUNE.length];tone('sine',n,n,.45,.3);tone('triangle',n*2,n*2,.25,.06);tone('sine',200,480,.15,.1)},
+  note(){const T=X?TUNE_X:TUNE_N,n=T[noteI++%T.length];tone('sine',n,n,.45,.3);tone('triangle',n*2,n*2,.25,.06);tone('sine',200,480,.15,.1)},
   splash(){noise(.4,.55,450);[300,420,360,480].forEach((f,i)=>tone('sine',f,f*1.6,.12,.15,i*.07))},
   turbo(){tone('sawtooth',90,420,.7,.14);noise(.7,.3,2200)},
   ramp(){tone('sine',300,1300,.7,.25);tone('triangle',450,1800,.6,.08)},
@@ -193,11 +195,12 @@ const SM={
  pumpkin:{ht:68,say:['Squash!','Squish!'],snd(){noise(.3,.6,900);tone('sine',260,60,.3,.35)},fx(o){chunks(o,['#ff8c1a','#ffa940','#ffd27a','#3a8f2a'],32)}},
  castle:{ht:100,say:['Whoosh!','Boom!'],snd(){noise(.6,.55,500);tone('sine',150,50,.5,.3)},fx(o){burst(o.x,GY-40*S,26,'dust',['#f2d49b','#e3bc78'],8);burst(o.x,GY-60*S,18,'conf',['#f2d49b','#e3bc78','#ff3b30'],10)}}
 };
-if(X){/* same smashes, festive things */
-  SM.melon.say=['Sparkle!','Jingle!'];SM.melon.fx=o=>{chunks(o,['#e63946','#ffd60a','#fff','#c1121f'],36);burst(o.x,GY-40*S,14,'star',['#ffd60a','#fff'],9);sfx.bells()};
-  SM.pumpkin.ht=110;SM.pumpkin.say=['Snow splat!','Brrr!','Poof!'];SM.pumpkin.snd=()=>{noise(.45,.55,2200);tone('sine',500,120,.3,.2)};
-  SM.pumpkin.fx=o=>{burst(o.x,GY-50*S,30,'snowball',['#fff','#eef6ff'],11);chunks(o,['#ff8c1a','#222','#e63946'],12)};
-  SM.castle.say=['Crunch!','Yum yum!','Gingerbread!'];SM.castle.fx=o=>{burst(o.x,GY-40*S,22,'conf',['#b5652b','#8a4a1c','#fff','#e63946','#34c759'],11);burst(o.x,GY-70*S,14,'snowball',['#fff'],8)}}
+/* festive versions of the smashes */
+const SMX={melon:{...SM.melon},pumpkin:{...SM.pumpkin},castle:{...SM.castle}};{
+  SMX.melon.say=['Sparkle!','Jingle!'];SMX.melon.fx=o=>{chunks(o,['#e63946','#ffd60a','#fff','#c1121f'],36);burst(o.x,GY-40*S,14,'star',['#ffd60a','#fff'],9);sfx.bells()};
+  SMX.pumpkin.ht=110;SMX.pumpkin.say=['Snow splat!','Brrr!','Poof!'];SMX.pumpkin.snd=()=>{noise(.45,.55,2200);tone('sine',500,120,.3,.2)};
+  SMX.pumpkin.fx=o=>{burst(o.x,GY-50*S,30,'snowball',['#fff','#eef6ff'],11);chunks(o,['#ff8c1a','#222','#e63946'],12)};
+  SMX.castle.say=['Crunch!','Yum yum!','Gingerbread!'];SMX.castle.fx=o=>{burst(o.x,GY-40*S,22,'conf',['#b5652b','#8a4a1c','#fff','#e63946','#34c759'],11);burst(o.x,GY-70*S,14,'snowball',['#fff'],8)}}
 function flash(id){const b=document.getElementById(id);b.classList.add('hit');setTimeout(()=>b.classList.remove('hit'),120)}
 function addScore(k){const old=score;score+=k||1;const n=document.getElementById('n'),s=document.getElementById('score');n.textContent=score;
   s.classList.remove('pop');void s.offsetWidth;s.classList.add('pop');
@@ -245,7 +248,7 @@ function update(f){t+=f;if(parking){turbo=false;boost=0}if(turbo)boost=Math.max(
     else if(o.type=='stack'){if(!o.sq&&Math.abs(o.x-tx)<80*S&&ty>GY-320*S){o.sq=1;sfx.smash();setTimeout(sfx.smash,120);setTimeout(()=>{sfx.roar();roarT=60},300);
         say('Mega smash!',true);vy=Math.min(vy,-12*S);onGround=false;sq=.2;boost=4;shake=16*S;addScore(3);
         for(let k=0;k<3;k++)burst(o.x,GY-(30+k*80)*S,18,'star',['#ffd60a','#fff',o.cs[k]],13)}}
-    else if(SM[o.type]){const m=SM[o.type],ht=o.type=='gift'?o.h*70:m.ht;
+    else if(SM[o.type]){const m=(X&&SMX[o.type])||SM[o.type],ht=o.type=='gift'?o.h*70:m.ht;
       if(Math.abs(o.x-tx)<85*S&&ty>GY-(ht+150)*S){m.snd();say(pick(m.say));m.fx(o);shake=6*S;boost=2;addScore();objs.splice(i,1);continue}}
     else{o.y=GY-o.by*S+Math.sin(t*.06+o.ph)*12*S;
       if(Math.hypot(o.x-tx,o.y-(ty-110*S))<100*S){popBall(i);continue}}
@@ -489,7 +492,11 @@ function parkNow(){parking=2;parkT=0;sq=.12;sfx.land();say('Night night, Dino!',
   setTimeout(showParked,2600)}
 function showParked(){$('hud').style.visibility='hidden';$('parkRest').textContent=PlayTime.restLine();$('parked').hidden=false}
 $('hudR').prepend(PlayTime.badge());
-const grownUp=onClose=>PlayTime.gate(()=>PlayTime.openPanel(onClose));
+function themeBox(){const box=document.createElement('div');
+  const draw=()=>{const v=themePref();box.innerHTML='<span class="pt-l">Christmas theme</span><div class="pt-seg">'+[['auto','All of December'],['xmas','Always on'],['off','Off']].map(([k,l])=>'<button type="button" data-th="'+k+'" class="'+(v===k?'on':'')+'">'+l+'</button>').join('')+'</div>'+(XQ?'<p class="pt-note">The web address is forcing it '+(XQ==='1'?'on':'off')+' right now.</p>':'')};
+  box.addEventListener('click',e=>{const b=e.target.closest('[data-th]');if(!b)return;try{localStorage.setItem(TKEY,b.dataset.th)}catch(err){}draw();X=themeOn();document.body.classList.toggle('xmas',X);mud.length=0;resize()});
+  draw();return box}
+const grownUp=onClose=>PlayTime.gate(()=>PlayTime.openPanel(onClose,themeBox()));
 PlayTime.hold($('grown'),()=>grownUp());
 PlayTime.hold($('parkGrown'),()=>grownUp(()=>{$('parkRest').textContent=PlayTime.restLine()}));
 PlayTime.init({
