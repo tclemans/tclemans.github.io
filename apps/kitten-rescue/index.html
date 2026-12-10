@@ -282,6 +282,13 @@ body.xmas{background:#f4f9ff}
 #bed .gu{position:absolute;bottom:max(16px,env(safe-area-inset-bottom));min-height:44px;padding:4px 16px;border-radius:22px;background:rgba(255,255,255,.14);color:#e6e3ff;font-size:15px;font-weight:600}
 #bed .rest{font-size:15px;opacity:.75;margin:0;position:absolute;bottom:calc(max(16px,env(safe-area-inset-bottom)) + 52px);text-align:center}
 #bed.tucked #tuckBtn{display:none}
+/* countdown pill: in the home top bar and the play bar, floating bottom-right on the other screens */
+#app .pt-badge,.pt-badge.float{background:var(--card);color:var(--ink);font-size:19px;box-shadow:0 4px 0 rgba(0,0,0,.12)}
+.pt-badge.float{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:40;font-size:17px;box-shadow:0 4px 0 rgba(0,0,0,.18)}
+.pbar #paws{padding:6px 10px}
+.pbar .paw{flex:0 1 17px;width:17px;height:auto;min-width:9px}
+.pbar .pt-badge{font-size:16px;padding:3px 10px 3px 3px}
+.xmas{--pt-accent:#e8403a}
 @media (prefers-reduced-motion:reduce){#snow{display:none}}
 @media (prefers-reduced-motion:reduce){*:not(.ff):not(.marcher):not(.zoom){animation-duration:.01s!important;animation-iteration-count:1!important;transition:none!important}}
 @media (max-width:380px){.wgrid{grid-template-columns:repeat(3,minmax(0,1fr))}.side{width:72px}.side .ring{width:62px;height:62px}}
@@ -593,7 +600,7 @@ const level=(t=S.treats)=>{let l=0;LEVELS.forEach((v,i)=>{if(t>=v)l=i});return l
 const petSVG=(l,sleep)=>catSVG(S.petBreed,{wear:S.wear,sleep});
 ITEMS.forEach(i=>{if(i.lv&&level()>=i.lv&&!S.items.includes(i.id))S.items.push(i.id)});
 const PRESENT=`<svg viewBox="0 0 100 100" class="cat" aria-hidden="true"><rect x="18" y="44" width="64" height="50" rx="4" fill="#ff5c8a"/><rect x="45" y="44" width="10" height="50" fill="#ffc83d"/><g class="lid"><rect x="12" y="32" width="76" height="16" rx="4" fill="#ff7aa0"/><rect x="45" y="32" width="10" height="16" fill="#ffc83d"/><path d="M50 32C36 12 24 26 50 32C76 26 64 12 50 32Z" fill="#ffc83d" stroke="#e0a800"/></g></svg>`;
-function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id));window.scrollTo(0,0);if(id==='home')renderHome();if(id==='catHouse')renderHouse();if(id==='wardrobe')openWardrobe()}
+function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id));placeBadge(id);window.scrollTo(0,0);if(id==='home')renderHome();if(id==='catHouse')renderHouse();if(id==='wardrobe')openWardrobe()}
 
 /* home */
 function renderHome(){
@@ -870,6 +877,11 @@ function tuckIn(quiet){
 }
 $('tuckBtn').addEventListener('click',()=>{unlock();tuckIn()});
 $('bedCat').addEventListener('click',()=>{if($('bed').classList.contains('tucked'))tone(330,0,.4,'sine',.05,300);else meow(.8)});
+function placeBadge(id){const sc=$(id);if(!sc)return;
+  if(id==='home')sc.querySelector('.top').insertBefore(ptBadge,$('gear'));
+  else if(id==='play')sc.querySelector('.pbar').appendChild(ptBadge);
+  else{document.body.appendChild(ptBadge)}
+  ptBadge.classList.toggle('float',id!=='home'&&id!=='play')}
 PlayTime.hold($('bedGrown'),()=>PlayTime.gate(()=>PlayTime.openPanel(()=>{$('bedRest').textContent=PlayTime.restLine()})));
 PlayTime.init({
   onWarn(){const id=curScreen();toast(id==='play'?'Last round before bed!':'One more minute until bedtime!');if(id!=='play')speak(`One more minute, then ${S.petName} goes to bed!`)},
@@ -881,6 +893,7 @@ PlayTime.init({
   },
   onUnlock(){location.reload()}
 });
+const ptBadge=PlayTime.badge();placeBadge(curScreen());
 applyTheme();
 $('houseBtn').addEventListener('click',()=>show('catHouse'));
 $('houseBack').addEventListener('click',()=>show('home'));
