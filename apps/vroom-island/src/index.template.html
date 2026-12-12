@@ -54,10 +54,19 @@ body:not(.playing) #ptSlot{display:none}
 #btnR{right:max(18px,env(safe-area-inset-right))}
 .easyBtn.down{transform:translateY(6px);box-shadow:0 1px 0 #1a7fc0;background:#ffd21a}
 body.easy .easyBtn{display:block}
+body.easy #job{bottom:auto;top:calc(max(10px,env(safe-area-inset-top)) + clamp(90px,15.5vw,114px) + 48px)}
 body.easy #btnHop{right:50%;transform:translateX(50%);width:clamp(88px,18vmin,116px);height:clamp(88px,18vmin,116px)}
 body.easy #btnHop.down{transform:translate(50%,5px)}
 body.easy #btnHonk{right:calc(50% + clamp(44px,9vmin,58px) + 12px);bottom:calc(max(22px,env(safe-area-inset-bottom)) + clamp(88px,18vmin,116px) + 8px);right:auto;left:50%;transform:translateX(-50%)}
 body.easy #btnHonk.down{transform:translate(-50%,5px)}
+@media (orientation:landscape){
+ .easyBtn{width:clamp(88px,22vmin,140px);height:clamp(88px,22vmin,140px)}
+ #btnR{right:auto;left:calc(max(18px,env(safe-area-inset-left)) + clamp(88px,22vmin,140px) + 16px)}
+ body.easy #btnHop{right:max(18px,env(safe-area-inset-right));transform:none}
+ body.easy #btnHop.down{transform:translateY(5px)}
+ body.easy #btnHonk{left:auto;right:calc(max(18px,env(safe-area-inset-right)) + clamp(96px,20vmin,128px) + 14px);bottom:max(22px,env(safe-area-inset-bottom));transform:none}
+ body.easy #btnHonk.down{transform:translateY(5px)}
+}
 #btnHop.down,#btnHonk.down{transform:translateY(5px);box-shadow:0 2px 0 rgba(0,0,0,.3)}
 #joy{position:fixed;left:0;top:0;width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;background:rgba(255,255,255,.28);border:4px solid rgba(255,255,255,.75);
   opacity:0;transition:opacity .15s;pointer-events:none}
