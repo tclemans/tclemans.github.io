@@ -1,4 +1,5 @@
 import { THREE, Bucket, at, paint, merge, sr, srand, spick, extrudeSide, starShape, clamp } from './util.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------- Layout ----------
 export const EDGE = 258;          // island edge (superellipse radius) where the beach starts dipping
@@ -190,6 +191,7 @@ function layoutSpots() {
 const W = new Bucket();   // world, vertex coloured lambert
 const P = new Bucket();   // little lights: lamp heads, fairy lights (glow at night)
 const WIN = new Bucket(); // window glass (reflective by day, lit at night)
+const LEAF = new Bucket(); // tree leaves and needles (leafy shader)
 let XMAS = false;
 const ROOF = [0xe2574c, 0x4f7cff, 0x6c5b7b, 0x2a9d8f, 0xf28f3b, 0xc0504d];
 const WALL = [0xfff1d6, 0xffd6e0, 0xd6f0ff, 0xe6ffd6, 0xfff7a8, 0xffe0c2, 0xe8dcff];
@@ -263,22 +265,62 @@ function shop(cx, cz, w, d, ry, signCol) {
   p = fx(0, d / 2 + 0.2); W.box(w * 0.6, 1.3, 0.3, signCol, p[0], 5.0, p[1], ry);
   box(cx - (Math.abs(c) * w + Math.abs(s) * d) / 2, cx + (Math.abs(c) * w + Math.abs(s) * d) / 2, cz - (Math.abs(s) * w + Math.abs(c) * d) / 2, cz + (Math.abs(s) * w + Math.abs(c) * d) / 2, h + 1);
 }
+// Leafy clump: a lumpy smoothed ball, darker underneath and inside, with a little colour variation.
+const _lc = new THREE.Color(), _ld = new THREE.Color();
+function shadeGeo(g, hex, fn) {
+  const pos = g.attributes.position, n = pos.count, col = new Float32Array(n * 3); _lc.set(hex);
+  for (let i = 0; i < n; i++) { const k = fn(pos.getX(i), pos.getY(i), pos.getZ(i)); col[i * 3] = _lc.r * k; col[i * 3 + 1] = _lc.g * k; col[i * 3 + 2] = _lc.b * k; }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
+}
+function lumpy(r, det, amt, seed) {
+  let g = new THREE.IcosahedronGeometry(r, det); g.deleteAttribute('normal'); g.deleteAttribute('uv');
+  g = mergeVertices(g, 1e-4);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), l = Math.hypot(x, y, z) || 1;
+    const d = 1 + amt * (Math.sin(x * 2.1 / r + seed) * Math.sin(y * 2.7 / r + seed * 1.3) * Math.sin(z * 2.3 / r + seed * 0.7) + 0.5 * Math.sin(x * 5.3 / r + y * 4.1 / r + seed * 2.1));
+    p.setXYZ(i, x * d, y * d * (y < 0 ? 0.8 : 1), z * d);
+  }
+  g.computeVertexNormals(); return g.toNonIndexed();
+}
+function clump(r, hex, x, y, z, ground, top, seed) {
+  const g = lumpy(r, r > 1.5 ? 2 : 1, 0.14, seed); g.translate(x, y, z);
+  shadeGeo(g, hex, (vx, vy, vz) => { const h = (vy - ground) / Math.max(0.01, top - ground), out = Math.hypot(vx - x, vz - z) / r; return 0.5 + 0.45 * Math.min(1, Math.max(0, h)) + 0.12 * out; });
+  LEAF.list.push(g);
+}
 export function treeRound(x, z, s = 1, b = W) {
-  const y = terrainH(x, z);
-  b.cyl(0.35 * s, 0.45 * s, 2.4 * s, 0x8b5a2b, x, y + 1.2 * s, z, 6);
-  const g = XMAS ? 0x5fae6e : spick([0x3fae49, 0x57c05a, 0x2e9e47, 0x6ccf4f]);
-  b.sph(1.9 * s, g, x, y + 3.4 * s, z, 1, 0.9, 1, 1);
-  b.sph(1.3 * s, g, x + 0.9 * s, y + 4.3 * s, z + 0.3 * s, 1, 1, 1, 1);
-  if (XMAS) b.sph(1.5 * s, 0xf4f8ff, x, y + 4.0 * s, z, 1, 0.5, 1, 1);
+  const y = terrainH(x, z), seed = sr(0, 100);
+  b.cyl(0.26 * s, 0.42 * s, 2.8 * s, 0x6e4a2c, x, y + 1.4 * s, z, 8);
+  for (let k = 0; k < 3; k++) { const a = sr(0, 6.28); b.add(at(new THREE.CylinderGeometry(0.07 * s, 0.14 * s, 1.5 * s, 5), x + Math.cos(a) * 0.45 * s, y + 2.7 * s, z + Math.sin(a) * 0.45 * s, 0, Math.cos(a) * 0.7, -Math.sin(a) * 0.7 * 0), 0x6e4a2c); }
+  const base = XMAS ? 0x4f9a5e : spick([0x3f9e45, 0x4fae4c, 0x2f8f42, 0x5cb84a]);
+  const top = y + 6.2 * s, bot = y + 2.2 * s;
+  const n = 6;
+  clump(1.75 * s, base, x, y + 3.9 * s, z, bot, top, seed);
+  for (let k = 0; k < n; k++) {
+    const a = k / n * 6.28 + sr(-0.3, 0.3), rr = sr(0.9, 1.35) * s, hy = sr(3.0, 4.6) * s;
+    _ld.set(base).offsetHSL(sr(-0.03, 0.03), sr(-0.05, 0.05), sr(-0.04, 0.04));
+    clump(sr(0.95, 1.3) * s, _ld.getHex(), x + Math.cos(a) * rr, y + hy, z + Math.sin(a) * rr, bot, top, seed + k * 7);
+  }
+  clump(1.15 * s, base, x + 0.2 * s, y + 5.2 * s, z - 0.1 * s, bot, top, seed + 50);
+  if (XMAS) { const g = lumpy(1.5 * s, 2, 0.12, seed); g.scale(1.15, 0.45, 1.15); g.translate(x, y + 5.65 * s, z); shadeGeo(g, 0xf4f8ff, () => 1); LEAF.list.push(g); }
   circle(x, z, 0.8 * s, y + 6 * s);
 }
 export function treePine(x, z, s = 1, b = W, lights = false) {
   const y = terrainH(x, z);
-  b.cyl(0.3 * s, 0.4 * s, 1.8 * s, 0x7a4a24, x, y + 0.9 * s, z, 6);
-  const g = 0x2b8a4b;
-  for (let i = 0; i < 3; i++) {
-    b.add(at(new THREE.ConeGeometry((2.2 - i * 0.55) * s, 2.4 * s, 8), x, y + (2.4 + i * 1.3) * s, z), g);
-    if (XMAS) b.add(at(new THREE.ConeGeometry((1.6 - i * 0.45) * s, 0.8 * s, 8), x, y + (3.15 + i * 1.3) * s, z), 0xf4f8ff);
+  b.cyl(0.22 * s, 0.38 * s, 2.0 * s, 0x6a4226, x, y + 1.0 * s, z, 8);
+  const g = 0x2a7a46, tiers = 5;
+  for (let i = 0; i < tiers; i++) {
+    const r = (2.3 - i * 0.42) * s, h = (2.0 - i * 0.12) * s, cy = y + (2.0 + i * 1.05) * s;
+    const cg = new THREE.ConeGeometry(r, h, 14, 3);
+    const p = cg.attributes.position;
+    for (let k = 0; k < p.count; k++) { // jagged, drooping branch tips around the rim
+      const vx = p.getX(k), vy = p.getY(k), vz = p.getZ(k), a = Math.atan2(vz, vx), rim = Math.max(0, -vy / h * 2);
+      const tip = 1 + 0.18 * Math.max(0, Math.cos(a * 7 + i)) * rim;
+      p.setXYZ(k, vx * tip, vy - 0.18 * s * rim * Math.abs(Math.sin(a * 7 + i)), vz * tip);
+    }
+    cg.computeVertexNormals(); cg.translate(x, cy, z);
+    LEAF.list.push(shadeGeo(paint(cg, g), g, (vx, vy, vz) => 0.45 + 0.6 * Math.min(1, Math.max(0, (vy - (cy - h / 2)) / h)) * (0.85 + 0.15 * (i / tiers))));
+    if (XMAS) { const sg = new THREE.ConeGeometry(r * 0.78, h * 0.42, 14); sg.translate(x, cy + h * 0.14, z); LEAF.list.push(shadeGeo(paint(sg, 0xf4f8ff), 0xf4f8ff, () => 1)); }
   }
   if (lights || XMAS) for (let i = 0; i < 10; i++) { const a = i * 2.4, hh = 1.6 + i * 0.36, rr = (2.1 - i * 0.17) * s; P.sph(0.17 * s, LIGHTS[i % 5], x + Math.cos(a) * rr, y + hh * s, z + Math.sin(a) * rr, 1, 1, 1, 0); }
   circle(x, z, 0.7 * s, y + 6 * s);
@@ -353,7 +395,7 @@ export function buildWorld(scene, mats, xmas) {
 
   // Roads
   const R = new Bucket();
-  const road = 0x50566a, line = 0xffd34d, walk = 0xd9d4cc;
+  const road = 0x47494f, line = 0xffd34d, walk = 0xd9d4cc;
   const seg = (x0, z0, x1, z1) => {
     const len = Math.hypot(x1 - x0, z1 - z0), ang = Math.atan2(x1 - x0, z1 - z0);
     R.add(at(new THREE.BoxGeometry(ROAD_W, 0.1, len), (x0 + x1) / 2, 0.02, (z0 + z1) / 2, ang), road);
@@ -379,7 +421,7 @@ export function buildWorld(scene, mats, xmas) {
     for (let k = 0; k < 3; k++) R.add(at(new THREE.BoxGeometry(5, 0.14, 1.2), b.x + Math.sin(b.yaw) * (k * 1.8 - 1.8), 0.08, b.z + Math.cos(b.yaw) * (k * 1.8 - 1.8), b.yaw), 0x2fd5ff);
     R.add(at(new THREE.BoxGeometry(6, 0.1, 6.5), b.x, 0.05, b.z, b.yaw), 0x1b3a8a);
   }
-  scene.add(R.chunks(mats.world, 90, false, true));
+  scene.add(R.chunks(mats.road, 90, false, true));
 
   // Town blocks
   const blk = (i, j) => [(LINES[i] + LINES[i + 1]) / 2, (LINES[j] + LINES[j + 1]) / 2];
@@ -468,6 +510,7 @@ export function buildWorld(scene, mats, xmas) {
   scene.add(W.chunks(mats.world, 60, true, true));
   scene.add(P.chunks(mats.glow, 90, false, false));
   scene.add(WIN.chunks(mats.win, 70, false, true));
+  scene.add(LEAF.chunks(mats.leaf, 70, true, true));
   return groups;
 }
 
@@ -649,7 +692,7 @@ function buildTrack(mats) {
   const n = pts.length, hw = TRACK.W / 2;
   const B = new Bucket();
   const P2 = [], C2 = [];
-  const asphalt = new THREE.Color(0x5a5f70), kr = new THREE.Color(0xe63946), kw = new THREE.Color(0xffffff);
+  const asphalt = new THREE.Color(0x4a4c53), kr = new THREE.Color(0xe63946), kw = new THREE.Color(0xffffff);
   const push = (x, y, z, c) => { P2.push(x, y, z); C2.push(c.r, c.g, c.b); };
   for (let i = 0; i < n; i++) {
     const a = pts[i], b = pts[(i + 1) % n], c0 = pts[(i - 1 + n) % n], c1 = pts[(i + 2) % n];

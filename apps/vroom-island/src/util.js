@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 export { THREE };
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -85,11 +86,30 @@ export function roundedPath(s, pts, r) {
 }
 
 // Extrude a side profile (x = along the car, y = up) across width w, centred.
+// With sculpt, the piece is rounded like a real car body: sides lean in towards the top (tumblehome),
+// corners pull in when seen from above, the top bulges a little, and normals are smoothed.
+export const SCULPT = { on: false, th: 0.12, tp: 0.1, cr: 0.05 };
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export function extrudeSide(shape, w, bev = 0.08, segs = 3, curve = 10) {
-  const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.01, w - bev * 2), bevelEnabled: bev > 0, bevelThickness: bev, bevelSize: bev, bevelSegments: segs, curveSegments: curve });
+  const S = SCULPT.on, big = S ? Math.min(w * 0.22, Math.max(bev, 0.2)) : bev;
+  const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.01, w - big * 2), bevelEnabled: big > 0, bevelThickness: big, bevelSize: big, bevelOffset: S ? bev - big : 0, bevelSegments: S ? 5 : segs, curveSegments: S ? 16 : curve });
   g.rotateY(-Math.PI / 2);
-  g.translate((w - bev * 2) / 2, 0, 0);
-  return g;
+  g.translate((w - big * 2) / 2, 0, 0);
+  if (!S) return g;
+  g.computeBoundingBox();
+  const bb = g.boundingBox, hw = Math.max(bb.max.x, -bb.min.x), y0 = bb.min.y, y1 = bb.max.y, zc = (bb.min.z + bb.max.z) / 2, hl = (bb.max.z - bb.min.z) / 2;
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i), y = pos.getY(i); const z = pos.getZ(i);
+    const v = (y - y0) / (y1 - y0 || 1), u = Math.abs(z - zc) / (hl || 1), q = x / hw;
+    x *= 1 - SCULPT.th * sstep(0.4, 1, v);
+    x *= 1 - SCULPT.tp * Math.pow(sstep(0.5, 1, u), 2) * (0.6 + 0.4 * v);
+    y += SCULPT.cr * (1 - q * q) * sstep(0.55, 1, v) * (y1 - y0);
+    pos.setXYZ(i, x, y, z);
+  }
+  g.deleteAttribute('normal'); g.deleteAttribute('uv');
+  const m = mergeVertices(g, 1e-4); m.computeVertexNormals();
+  return m.toNonIndexed();
 }
 
 export function starShape(R = 1, r = 0.45, n = 5) {

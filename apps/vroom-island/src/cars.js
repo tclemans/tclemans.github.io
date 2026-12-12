@@ -1,4 +1,4 @@
-import { THREE, Bucket, at, paint, merge, roundedPath, extrudeSide, starShape } from './util.js';
+import { THREE, Bucket, at, paint, merge, roundedPath, extrudeSide, starShape, SCULPT } from './util.js';
 
 export const PAINTS = [0xe8262b, 0xff7a1a, 0xffc419, 0x2fc65a, 0x1fb6ff, 0x3756e8, 0x9b5cf6, 0xff5fa8, 0xf5f5f5, 0x30343c];
 export const DRIVERS = [
@@ -25,16 +25,37 @@ function bodyShape(p, top, r = 0.3) {
 }
 function profile(pts, r) { const s = new THREE.Shape(); s.moveTo(pts[0][0], pts[0][1]); roundedPath(s, pts.concat([pts[0]]), r); s.closePath(); return s; }
 
-function wheelGeo(r, w, rim, chunky) {
-  const B = new Bucket();
-  B.add(at(new THREE.CylinderGeometry(r, r, w * 0.8, 20), 0, 0, 0, 0, 0, Math.PI / 2), 0x1d1d22);
-  for (const s of [-1, 1]) B.add(at(new THREE.TorusGeometry(r - 0.11, 0.11, 6, 20), s * w * 0.4, 0, 0, Math.PI / 2), 0x1d1d22);
-  B.add(at(new THREE.CylinderGeometry(r * 0.58, r * 0.58, w + 0.02, 16), 0, 0, 0, 0, 0, Math.PI / 2), rim);
-  B.add(at(new THREE.CylinderGeometry(r * 0.22, r * 0.22, w + 0.08, 10), 0, 0, 0, 0, 0, Math.PI / 2), 0x30343c);
-  for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; for (const s of [-1, 1]) B.add(at(new THREE.BoxGeometry(0.04, r * 0.12, r * 0.12), s * (w / 2 + 0.02), Math.cos(a) * r * 0.4, Math.sin(a) * r * 0.4), 0x30343c); }
-  if (chunky) for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2; B.add(at(new THREE.BoxGeometry(w * 0.9, 0.12, 0.26), 0, Math.cos(a) * (r + 0.02), Math.sin(a) * (r + 0.02), 0, -a), 0x1d1d22); }
+// A tyre with a rounded sidewall and tread grooves, and a separate shiny rim with spokes.
+function tyreGeo(r, w, chunky) {
+  const B = new Bucket(), hw = w / 2, ri = r * 0.6, pts = [];
+  const sw = Math.min(r * 0.28, hw * 0.7);
+  pts.push(new THREE.Vector2(ri, -hw * 0.9));
+  for (let k = 0; k <= 8; k++) { const a = Math.PI / 2 * k / 8; pts.push(new THREE.Vector2(r - sw + Math.sin(a) * sw, -hw + sw - Math.cos(a) * sw)); }
+  for (let k = 0; k <= 8; k++) { const a = Math.PI / 2 * k / 8; pts.push(new THREE.Vector2(r - sw + Math.cos(a) * sw, hw - sw + Math.sin(a) * sw)); }
+  pts.push(new THREE.Vector2(ri, hw * 0.9));
+  const lg = new THREE.LatheGeometry(pts, 28); lg.rotateZ(Math.PI / 2); // axle along x
+  B.add(lg, 0x1f1f23);
+  const n = chunky ? 14 : 0;
+  for (let k = 0; k < n; k++) { // tread blocks
+    const a = k / n * Math.PI * 2;
+    if (chunky) { for (const s of [-1, 1]) B.add(at(new THREE.BoxGeometry(w * 0.42, 0.13, 0.3), s * w * 0.22, Math.cos(a) * (r + 0.02), Math.sin(a) * (r + 0.02), 0, a + s * 0.25), 0x232327); }
+  }
   return merge(B.list);
 }
+function rimGeo(r, w, rim) {
+  const B = new Bucket(), ri = r * 0.6, hw = w / 2, face = hw * 0.78;
+  for (const s of [-1, 1]) {
+    B.add(at(new THREE.TorusGeometry(ri * 0.96, 0.035, 6, 24), s * face, 0, 0, Math.PI / 2), rim); // lip
+    B.add(at(new THREE.CylinderGeometry(ri * 0.9, ri * 0.9, 0.03, 24), s * (face - 0.06), 0, 0, 0, 0, Math.PI / 2), 0x3a3d44); // dark barrel
+    B.add(at(new THREE.CylinderGeometry(ri * 0.62, ri * 0.62, 0.03, 20), s * (face - 0.1), 0, 0, 0, 0, Math.PI / 2), 0x8d939c); // brake disc
+    B.add(at(new THREE.BoxGeometry(0.06, ri * 0.32, ri * 0.22), s * (face - 0.07), ri * 0.5, ri * 0.25), 0xd0302c); // caliper
+    for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2 + 0.3; B.add(at(new THREE.BoxGeometry(0.05, ri * 0.82, ri * 0.17), s * face, Math.cos(a) * ri * 0.45, Math.sin(a) * ri * 0.45, 0, a), rim); }
+    B.add(at(new THREE.CylinderGeometry(ri * 0.24, ri * 0.28, 0.08, 14), s * face, 0, 0, 0, 0, Math.PI / 2), rim);
+    B.add(at(new THREE.CylinderGeometry(ri * 0.09, ri * 0.09, 0.1, 8), s * (face + 0.03), 0, 0, 0, 0, Math.PI / 2), 0x30343c);
+  }
+  return merge(B.list);
+}
+function wheelGeo(r, w, rim, chunky) { const t = tyreGeo(r, w, chunky), m = rimGeo(r, w, rim); return merge([t, m]); }
 
 // ---------- Drivers ----------
 export function addDriver(B, kind, x, y, z, xmas, shirt = 0x2fb5ff) {
@@ -143,7 +164,7 @@ export const MODELS = {
       lights(B, p, 2.22, 0.65, 0.66, 0.8);
     }, drv: [-0.35, 1.18], mir: [0.75, 1.0], doors: [0.75, -0.2, -1.2], doorH: [0.4, 0.95],
   },
-  fire: {
+  fire: { th: 0.03, tp: 0.04, cr: 0.02,
     name: 'Fire Truck', paint: 0, speed: 0.93,
     p: { len: 6.2, wid: 2.2, b: 0.45, axF: 2.0, axR: -1.8, rF: 0.55, rR: 0.55 }, tw: 0.95, ww: 0.48, rim: CHROME, bar: true, honk: 'siren',
     build(B, G, c, p) {
@@ -162,7 +183,7 @@ export const MODELS = {
       lights(B, p, 3.1, 0.85, 0.75, 1.0);
     }, drv: [1.95, 1.95], mir: [2.9, 1.6], barPos: [0, 2.52, 1.75],
   },
-  icecream: {
+  icecream: { th: 0.03, tp: 0.04, cr: 0.02,
     name: 'Ice Cream Van', paint: 8, base: 0x9ff0d8, speed: 0.92, honk: 'jingle',
     p: { len: 4.8, wid: 2.1, b: 0.4, axF: 1.6, axR: -1.5, rF: 0.46, rR: 0.46 }, tw: 0.9, ww: 0.42, rim: 0xff7ab8,
     build(B, G, c, p) {
@@ -204,13 +225,13 @@ export const MODELS = {
       lights(B, p, 2.04, 1.0, 0.68, 1.05);
     }, drv: [-0.35, 1.72], spare: true,
   },
-  bus: {
+  bus: { th: 0.03, tp: 0.04, cr: 0.02,
     name: 'School Bus', paint: 2, base: 0xffc21a, speed: 0.88, honk: 'bus',
     p: { len: 7.4, wid: 2.3, b: 0.45, axF: 2.5, axR: -2.3, rF: 0.55, rR: 0.55 }, tw: 0.98, ww: 0.5, rim: CHROME,
     build(B, G, c, p) {
       B.add(extrudeSide(bodyShape(p, [[3.7, 0.45], [3.78, 1.3], [3.6, 2.75], [-3.7, 2.8], [-3.72, 0.45]], 0.3), p.wid, 0.1), c);
       for (const s of [-1, 1]) {
-        for (let k = 0; k < 5; k++) G.box(0.05, 0.75, 1.0, 0xffffff, s * 1.17, 2.02, -2.8 + k * 1.25);
+        for (let k = 0; k < 5; k++) { B.box(0.04, 0.8, 1.05, 0x1a1f28, s * 1.155, 2.02, -2.8 + k * 1.25); G.box(0.05, 0.75, 1.0, 0xffffff, s * 1.17, 2.02, -2.8 + k * 1.25); }
         B.box(0.05, 0.07, 7.2, 0x1b1b1b, s * 1.17, 1.45, 0); B.box(0.05, 0.07, 7.2, 0x1b1b1b, s * 1.17, 1.15, 0);
       }
       G.box(2.0, 0.9, 0.05, 0xffffff, 0, 2.05, 3.66);
@@ -250,7 +271,8 @@ export function buildCar(id, opt, mats) {
   const M = MODELS[id], p = M.p;
   const col = opt.color ?? (M.base ?? PAINTS[M.paint]);
   const B = new Bucket(), G = new Bucket(), Lb = new Bucket(); LB = Lb;
-  M.build(B, G, col, p); LB = null;
+  SCULPT.on = true; SCULPT.th = M.th ?? 0.12; SCULPT.tp = M.tp ?? 0.1; SCULPT.cr = M.cr ?? 0.05;
+  try { M.build(B, G, col, p); } finally { SCULPT.on = false; } LB = null;
   if (M.mir) for (const sx of [-1, 1]) { B.box(0.06, 0.05, 0.3, 0x30343c, sx * (p.wid / 2 + 0.05), M.mir[1] - 0.05, M.mir[0]); B.add(at(new THREE.BoxGeometry(0.1, 0.2, 0.32), sx * (p.wid / 2 + 0.2), M.mir[1], M.mir[0] - 0.05), col); B.add(at(new THREE.BoxGeometry(0.02, 0.15, 0.25), sx * (p.wid / 2 + 0.26), M.mir[1], M.mir[0] - 0.05), 0xd7dde5); }
   if (M.doors) for (const sx of [-1, 1]) for (const z of M.doors) B.box(0.02, M.doorH[1] - M.doorH[0], 0.03, 0x22262e, sx * (p.wid / 2 + 0.105), (M.doorH[0] + M.doorH[1]) / 2, z);
   if (M.doors) for (const sx of [-1, 1]) B.box(0.04, 0.04, 0.2, 0x9aa3ad, sx * (p.wid / 2 + 0.11), M.doorH[1] - 0.12, M.doors[0] - 0.3);
@@ -267,18 +289,21 @@ export function buildCar(id, opt, mats) {
   if (M.bar) {
     const bp = M.barPos || [0, 1.86, -0.35];
     bar = { r: new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.2, 0.36), mats.red.clone()), b: new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.2, 0.36), mats.blue.clone()) };
+    if (mats.mark) for (const m of [bar.r, bar.b]) mats.mark(m.material, '1.0 + min(1.5, length(emissive) * 0.4)');
     bar.r.position.set(bp[0] - 0.33, bp[1], bp[2]); bar.b.position.set(bp[0] + 0.33, bp[1], bp[2]);
     inner.add(bar.r, bar.b);
   }
   const key = id + ':' + (M.rim);
   if (!wheelCache.has(key)) {
-    wheelCache.set(key, { f: wheelGeo(p.rF, M.ww, M.rim, M.chunky), r: wheelGeo(p.rR, M.ww * (p.rR > p.rF ? 1.2 : 1), M.rim, M.chunky) });
+    const wr = M.ww * (p.rR > p.rF ? 1.2 : 1);
+    wheelCache.set(key, { f: tyreGeo(p.rF, M.ww, M.chunky), fr: rimGeo(p.rF, M.ww, M.rim), r: tyreGeo(p.rR, wr, M.chunky), rr: rimGeo(p.rR, wr, M.rim) });
   }
   const wg = wheelCache.get(key);
   const wheels = [];
   for (const [z, r, front] of [[p.axF, p.rF, true], [p.axR, p.rR, false]]) for (const s of [-1, 1]) {
     const pv = new THREE.Group(); pv.position.set(s * (M.tw + 0.0), r, z);
     const w = new THREE.Mesh(front ? wg.f : wg.r, mats.wheel); w.castShadow = true; pv.add(w); inner.add(pv);
+    w.add(new THREE.Mesh(front ? wg.fr : wg.rr, mats.rim || mats.wheel));
     wheels.push({ pv, w, r, front });
   }
   return { id, M, root, tilt, inner, body, wheels, bar, blob, lamps, len: p.len, rad: Math.max(1.4, p.len * 0.36) };

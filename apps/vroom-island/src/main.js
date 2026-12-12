@@ -1,5 +1,11 @@
 import { THREE, Bucket, at, paint, merge, clamp, lerp, damp, wrapA, rnd, pick, starShape } from './util.js';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import * as WD from './world.js';
 import { buildCar, addDriver, MODELS, PLAYABLE, PAINTS, DRIVERS } from './cars.js';
 import { A as AU, S, initAudio, engine, say, setMusic, setSound, suspend } from './audio.js';
@@ -24,7 +30,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 const DPR = window.devicePixelRatio || 1;
 const FAST = ST.gfx === 'fast' || (ST.gfx !== 'best' && TOUCH && Math.min(screen.width, screen.height) < 500 && DPR < 2.5 && (navigator.hardwareConcurrency || 4) < 6);
 const Q = { level: 0, base: Math.min(DPR, FAST ? 1.25 : TOUCH ? 1.75 : 2) };
-renderer.setPixelRatio(Q.base);
+renderer.setPixelRatio(Q.base); renderer.info.autoReset = false;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = FAST ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.62;
 const scene = new THREE.Scene();
@@ -35,6 +41,8 @@ const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 4000);
 // physically based sky with a moving sun
 const sky = new Sky(); sky.scale.setScalar(3500); scene.add(sky);
 const SU = sky.material.uniforms;
+// the sky writes alpha 0 so the glow pass can skip it (only lamps, windows and sirens glow)
+sky.material.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( texColor, 0.0 );'); };
 SU.turbidity.value = XMAS ? 2.5 : 3.2; SU.rayleigh.value = XMAS ? 1.4 : 1.15; SU.mieCoefficient.value = 0.004; SU.mieDirectionalG.value = 0.82;
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envScene = new THREE.Scene(), envSky = new Sky(); envSky.scale.setScalar(1000); envScene.add(envSky);
@@ -74,40 +82,125 @@ const starPts = (() => {
 })();
 const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(40, 20, 14), new THREE.MeshBasicMaterial({ color: 0xfff6d8, fog: false, transparent: true, opacity: 0 })); scene.add(moonMesh);
 
-// Shader detail for every untextured world surface: grain, siding lines, roof shingles, and darker wall bottoms.
+// Shader detail for every untextured world surface. Everything is made in the shader from world position,
+// so there are no image files: asphalt with stones and patches, worn road paint, paving slabs, bricks,
+// wooden siding, roof shingles, concrete, grass and sparkly snow. Each pattern also bends the lighting
+// (bump) and changes shininess, so surfaces catch the sun like real materials.
 const T_U = { value: 0 };
-function detail(mat, kind = 'world') {
+const NOISE_GLSL = `
+varying vec3 vWP; varying vec3 vWN; uniform float uTime;
+float gH = 0.0, gR = 0.0, gB = 1.0;
+float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float h2(vec2 p){ return h3(vec3(p, 1.7)); }
+float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+float fbm(vec3 p){ return n3(p) * 0.5 + n3(p * 2.03) * 0.25 + n3(p * 4.01) * 0.125 + n3(p * 8.02) * 0.0625; }
+vec3 bumpN(vec3 n, vec3 pos, float h, float s){
+  vec3 dpx = dFdx(pos), dpy = dFdy(pos); float dhx = dFdx(h), dhy = dFdy(h);
+  vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1);
+  vec3 g = sign(det) * (dhx * r1 + dhy * r2);
+  return normalize(abs(det) * n - s * g);
+}
+float lum3(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+`;
+function detail(mat, kind = 'world', snowy = false) {
   mat.onBeforeCompile = sh => {
     sh.uniforms.uTime = T_U;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vWP; varying vec3 vWN; uniform float uTime;
-float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
-             mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-{
-  float up = abs(vWN.y);
+    let body;
+    if (kind === 'ground') body = snowy ? `
+  float g = fbm(vWP * 0.35);
+  diffuseColor.rgb *= 0.9 + 0.12 * g;
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.93, 0.96, 1.04), smoothstep(0.4, 0.8, n3(vWP * 0.04)));
+  gH = fbm(vWP * 0.6) * 0.12 + n3(vWP * 6.0) * 0.01; gB = 1.0;
+  float sp = step(0.992, h3(floor(vWP * 22.0))) * (1.0 - smoothstep(0.01, 0.04, length(fwidth(vWP))));
+  gR = -0.45 * sp;
+  diffuseColor.rgb += sp * 0.25;` : `
   float g = n3(vWP * 1.7) * 0.5 + n3(vWP * 0.23) * 0.35 + n3(vWP * 7.0) * 0.15;
-  ${kind === 'ground' ? `
   float blade = n3(vec3(vWP.x * 9.0, 0.0, vWP.z * 9.0));
-  diffuseColor.rgb *= 0.78 + 0.32 * g + 0.12 * (blade - 0.5);
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.05, 0.95, 0.8), smoothstep(0.55, 0.8, n3(vWP * 0.05)) * 0.6);` : `
-  diffuseColor.rgb *= 0.86 + 0.22 * g;
+  diffuseColor.rgb *= 0.74 + 0.36 * g + 0.14 * (blade - 0.5);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, 0.95, 0.72), smoothstep(0.55, 0.8, n3(vWP * 0.05)) * 0.6);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.33, 0.22) * 0.8, smoothstep(0.78, 0.92, n3(vWP * 0.11 + 7.0)) * 0.55);
+  gH = blade * 0.03 + fbm(vWP * 0.5) * 0.1; gR = 0.05;`;
+    else if (kind === 'leaf') body = `
+  float n = n3(vWP * 2.2), n2 = n3(vWP * 7.0), n4 = h3(floor(vWP * 16.0));
+  diffuseColor.rgb *= 0.72 + 0.4 * n + 0.22 * (n2 - 0.5) + 0.1 * (n4 - 0.5);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.15, 1.1, 0.7), smoothstep(0.6, 0.9, n2) * 0.4);
+  gH = n * 0.12 + n2 * 0.06 + n4 * 0.015; gB = 1.0; gR = 0.0;`;
+    else if (kind === 'road') body = `
+  float up = abs(vWN.y); vec3 c = diffuseColor.rgb; float L = lum3(c), sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+  if (up > 0.9) {
+    if (L < 0.3 && sat < 0.2) { // asphalt
+      float fw = length(fwidth(vWP)), kk = 1.0 - smoothstep(0.008, 0.04, fw); // fade fine grain with distance (no shimmer)
+      float st = n3(vWP * 30.0), st2 = h3(floor(vWP * 45.0)), patchy = smoothstep(0.62, 0.7, n3(vWP * 0.09 + 3.0));
+      diffuseColor.rgb *= 0.82 + 0.28 * fbm(vWP * 0.8) + 0.1 * (st - 0.5) * kk;
+      diffuseColor.rgb += step(0.94, st2) * 0.05 * kk;
+      diffuseColor.rgb *= 1.0 - patchy * 0.18;
+      gH = (st * 0.004 + st2 * 0.003) * kk + fbm(vWP * 0.8) * 0.01; gB = 1.0; gR = 0.08 - patchy * 0.12;
+    } else if (sat > 0.25 || L > 0.85) { // road paint
+      float worn = smoothstep(0.55, 0.75, fbm(vWP * 3.0));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.21, 0.23), worn * 0.55);
+      gH = n3(vWP * 30.0) * 0.003; gR = -0.1;
+    } else { // paving slabs
+      vec2 q = vWP.xz / 1.5; vec2 f = abs(fract(q) - 0.5);
+      float joint = smoothstep(0.47, 0.49, max(f.x, f.y));
+      float slab = h2(floor(q));
+      diffuseColor.rgb *= (0.9 + 0.12 * slab) * (0.92 + 0.12 * fbm(vWP * 2.0)) * (1.0 - joint * 0.35);
+      gH = -joint * 0.01 + n3(vWP * 20.0) * 0.002; gR = 0.0;
+    }
+  } else { // kerbs
+    diffuseColor.rgb *= 0.85 + 0.2 * fbm(vWP * 3.0);
+    gH = n3(vWP * 18.0) * 0.004;
+  }`;
+    else body = `
+  float up = abs(vWN.y); vec3 c = diffuseColor.rgb;
+  float g = fbm(vWP * 1.3);
   if (up < 0.35) {
-    float siding = smoothstep(0.0, 0.08, fract(vWP.y * 2.4)) * 0.08 + 0.92;
-    diffuseColor.rgb *= siding;
-    diffuseColor.rgb *= mix(0.62, 1.0, smoothstep(0.0, 1.6, vWP.y - max(0.0, vWP.y - 40.0)));
-  } else if (up < 0.95) {
-    float rows = step(0.85, fract(vWP.y * 3.2 + 0.5 * step(0.5, fract(vWP.x * 0.9 + vWP.z * 0.9))));
-    diffuseColor.rgb *= 1.0 - rows * 0.16;
-  } else {
-    diffuseColor.rgb *= 0.93 + 0.1 * n3(vWP * 14.0);
-  }`}
-}`);
+    float t = abs(vWN.x) > abs(vWN.z) ? vWP.z : vWP.x;
+    float ground = mix(0.6, 1.0, smoothstep(0.0, 1.4, vWP.y - max(0.0, vWP.y - 40.0)));
+    if (c.g < c.r * 0.3 && c.b < c.r * 0.3 && c.r > 0.2 && c.r < 0.66) { // brick
+      float row = floor(vWP.y / 0.24), bx = t / 0.5 + 0.5 * mod(row, 2.0);
+      vec2 f = vec2(fract(bx), fract(vWP.y / 0.24));
+      float mortar = max(smoothstep(0.9, 0.96, f.y), smoothstep(0.94, 0.98, abs(f.x - 0.5) * 2.0));
+      float id = h2(vec2(floor(bx), row));
+      diffuseColor.rgb *= (0.78 + 0.32 * id) * (0.9 + 0.15 * g);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.74, 0.68), mortar * 0.85);
+      gH = (1.0 - mortar) * 0.012 + n3(vWP * 25.0) * 0.002; gR = 0.05;
+    } else if (vWP.y < 14.0) { // painted wooden siding
+      float b = fract(vWP.y / 0.3);
+      float lip = smoothstep(0.0, 0.08, b) * (1.0 - smoothstep(0.9, 1.0, b));
+      diffuseColor.rgb *= (0.86 + 0.14 * lip) * (0.93 + 0.1 * g) * (0.97 + 0.03 * n3(vec3(t * 0.4, vWP.y * 30.0, 0.0)));
+      gH = b * 0.012; gR = -0.1;
+    } else { // tall buildings: rendered concrete panels
+      vec2 q = vec2(t / 3.0, vWP.y / 3.0); vec2 f = abs(fract(q) - 0.5);
+      float seam = smoothstep(0.485, 0.495, max(f.x, f.y));
+      diffuseColor.rgb *= (0.88 + 0.16 * g) * (1.0 - seam * 0.25) * (0.96 + 0.08 * h2(floor(q)));
+      gH = -seam * 0.01 + n3(vWP * 12.0) * 0.003;
+    }
+    diffuseColor.rgb *= ground;
+    float streak = smoothstep(0.6, 1.0, n3(vec3(t * 2.0, vWP.y * 0.25, 0.0))) * 0.1;
+    diffuseColor.rgb *= 1.0 - streak;
+  } else if (up < 0.95) { // roof shingles
+    float rowF = vWP.y * 4.0, row = floor(rowF);
+    float t = abs(vWN.x) > abs(vWN.z) ? vWP.z : vWP.x;
+    float tab = floor(t * 2.6 + 0.5 * mod(row, 2.0));
+    float id = h2(vec2(tab, row)), b = fract(rowF);
+    float edge = smoothstep(0.0, 0.12, b);
+    float gap = smoothstep(0.92, 0.98, abs(fract(t * 2.6 + 0.5 * mod(row, 2.0)) - 0.5) * 2.0);
+    diffuseColor.rgb *= (0.8 + 0.25 * id) * (0.75 + 0.25 * edge) * (1.0 - gap * 0.3) * (0.92 + 0.12 * g);
+    gH = b * 0.02 - gap * 0.005; gR = 0.05 * id;
+  } else { // flat tops: concrete / weathered
+    diffuseColor.rgb *= 0.88 + 0.14 * g + 0.06 * (n3(vWP * 14.0) - 0.5);
+    gH = n3(vWP * 10.0) * 0.004 + g * 0.01;
+  }`;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + NOISE_GLSL)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n{' + body + '\n}')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + gR, 0.04, 1.0);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = bumpN(normal, -vViewPosition, gH, gB);');
   };
+  mat.customProgramCacheKey = () => 'detail:' + kind + snowy;
   return mat;
 }
 const blobTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(0.6, 'rgba(0,0,0,.25)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
@@ -129,13 +222,23 @@ waterMat.onBeforeCompile = sh => {
     .replace('#include <color_fragment>', `#include <color_fragment>
 { float r = length(vWP.xz * vec2(1.0)); float sh = smoothstep(2.5, 0.0, -vWP.y + 0.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.25, 0.75, 0.8), 0.0); }`);
 };
+// Glowing surfaces write alpha above 1 into the (half-float) frame so the glow pass picks out only them.
+function glowMark(mat, expr) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => { prev && prev(sh, r); sh.fragmentShader = sh.fragmentShader.replace(/}\s*$/, `  gl_FragColor.a = ${expr};\n}`); };
+  mat.customProgramCacheKey = () => 'glow:' + expr + (prev ? prev.toString() : '');
+  return mat;
+}
 const mats = {
   world: detail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 })),
-  ground: detail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }), 'ground'),
+  ground: detail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: XMAS ? 0.7 : 0.95, metalness: 0 }), 'ground', XMAS),
+  road: detail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 }), 'road'),
+  leaf: detail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 }), 'leaf'),
   glow: new THREE.MeshBasicMaterial({ vertexColors: true }),
   win: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.65, emissive: 0xffc77a, emissiveIntensity: 0 }),
   car: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.06 }),
-  wheel: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.25 }),
+  wheel: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }),
+  rim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.9 }),
   glass: new THREE.MeshPhysicalMaterial({ color: 0x1d3550, roughness: 0.02, metalness: 0.2, transparent: true, opacity: 0.5, clearcoat: 1 }),
   lamp: new THREE.MeshBasicMaterial({ vertexColors: true }),
   blob: new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
@@ -144,7 +247,56 @@ const mats = {
   red: new THREE.MeshStandardMaterial({ color: 0xff2020, emissive: 0xff0000, emissiveIntensity: 0.4 }),
   blue: new THREE.MeshStandardMaterial({ color: 0x2050ff, emissive: 0x0030ff, emissiveIntensity: 0.4 }),
 };
+glowMark(mats.glow, '1.0 + clamp((length(diffuse) - 2.2) * 0.6, 0.0, 1.5)'); glowMark(mats.lamp, '1.0 + clamp((length(diffuse) - 2.2) * 0.6, 0.0, 1.5)'); glowMark(mats.win, '1.0 + min(0.6, length(emissive) * 0.4)'); glowMark(mats.red, '1.0 + min(1.5, length(emissive) * 0.4)'); glowMark(mats.blue, '1.0 + min(1.5, length(emissive) * 0.4)'); mats.mark = glowMark;
 if (FAST) { mats.car = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.15 }); }
+
+// ================= Film look: ambient occlusion, glow, anti-aliasing, colour grade =================
+// best: everything (desktops and big tablets); auto on phones: glow and grade, no AO; fast: plain render.
+const BIG = !TOUCH || Math.min(screen.width, screen.height) >= 700;
+const FX = { on: !FAST, ao: !FAST && (ST.gfx === 'best' || (ST.gfx === 'auto' && BIG)), bloom: !FAST };
+let composer = null, aoPass = null, bloomPass = null, gradePass = null;
+const GradeShader = {
+  uniforms: { tDiffuse: { value: null }, uNight: { value: 0 }, uSat: { value: 1.12 }, uContrast: { value: 1.08 }, uVig: { value: 0.32 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uNight, uSat, uContrast, uVig; varying vec2 vUv;
+    void main(){
+      vec4 c = texture2D(tDiffuse, vUv);
+      float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+      c.rgb = mix(vec3(l), c.rgb, uSat + uNight * 0.05);
+      c.rgb = (c.rgb - 0.5) * uContrast + 0.5;
+      // warm highlights, cool shadows (stronger blue at night)
+      c.rgb += vec3(0.025, 0.012, -0.02) * smoothstep(0.45, 1.0, l) + vec3(-0.015, 0.0, 0.03 + uNight * 0.03) * (1.0 - smoothstep(0.0, 0.45, l));
+      vec2 d = vUv - 0.5; c.rgb *= 1.0 - uVig * smoothstep(0.25, 0.85, dot(d, d) * 2.2);
+      gl_FragColor = vec4(clamp(c.rgb, 0.0, 1.0), 1.0);
+    }`,
+};
+function buildComposer() {
+  if (!FX.on) { composer = null; return; }
+  const rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: renderer.capabilities.isWebGL2 ? 4 : 0 });
+  composer = new EffectComposer(renderer, rt);
+  composer.addPass(new RenderPass(scene, camera));
+  if (FX.ao) {
+    aoPass = new GTAOPass(scene, camera, 2, 2);
+    aoPass.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.6, thickness: 6, scale: 1.25, samples: 12, distanceFallOff: 1, screenSpaceRadius: false });
+    aoPass.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+    aoPass.blendIntensity = 0.9;
+    composer.addPass(aoPass);
+  }
+  if (FX.bloom) {
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.42, 0.5, 1.7);
+    const hp = bloomPass.materialHighPassFilter;
+    // only pixels marked as glowing (alpha above 1.5, see glowMark) feed the glow
+    hp.fragmentShader = hp.fragmentShader.replace('gl_FragColor = mix( outputColor, texel, alpha );', 'gl_FragColor = vec4(texel.rgb * smoothstep(1.2, 2.0, texel.a), 1.0);');
+    composer.addPass(bloomPass);
+  }
+  composer.addPass(new OutputPass());
+  gradePass = new ShaderPass(GradeShader); composer.addPass(gradePass);
+}
+buildComposer();
+function dropFx(what) { // called by the speed watcher when the device struggles
+  if (what === 'ao' && aoPass) { aoPass.enabled = false; }
+  if (what === 'all') { FX.on = false; composer = null; }
+}
 const W = WD.buildWorld(scene, mats, XMAS);
 document.fonts && document.fonts.load('800 40px "Baloo 2"').finally(() => WD.buildSigns(scene));
 for (const m of W.brushes) { m.material = mats.car; scene.add(m); }
@@ -569,7 +721,7 @@ function updateTraffic(dt) {
     attitude(t, dt, t.car.len);
     t.car.root.position.set(t.x, t.y, t.z); t.car.root.rotation.y = t.yaw; t.car.tilt.rotation.set(t.pitch, 0, t.roll);
     for (const w of t.car.wheels) w.w.rotation.x += t.v / w.r * dt;
-    if (t.car.bar) { const on = (performance.now() / 250 | 0) % 2; t.car.bar.r.material.emissiveIntensity = on ? 1.6 : 0.1; t.car.bar.b.material.emissiveIntensity = on ? 0.1 : 1.6; }
+    if (t.car.bar) { const on = (performance.now() / 250 | 0) % 2; t.car.bar.r.material.emissiveIntensity = on ? 7 : 0.1; t.car.bar.b.material.emissiveIntensity = on ? 0.1 : 7; }
   }
 }
 function bumpCars(dt) {
@@ -700,7 +852,7 @@ function updatePlayer(dt) {
   const sq = P.squash, s = P.scale;
   car.tilt.scale.set(s * (1 + sq * 0.12), s * (1 - sq * 0.22), s * (1 + sq * 0.12));
   car.tilt.position.y = 0.9 * s;
-  if (car.bar) { const on = (performance.now() / 220 | 0) % 2; car.bar.r.material.emissiveIntensity = on ? 1.8 : 0.1; car.bar.b.material.emissiveIntensity = on ? 0.1 : 1.8; }
+  if (car.bar) { const on = (performance.now() / 220 | 0) % 2; car.bar.r.material.emissiveIntensity = on ? 7 : 0.1; car.bar.b.material.emissiveIntensity = on ? 0.1 : 7; }
   engine(P.speed, thr, state === 'play');
 }
 
@@ -976,6 +1128,7 @@ function renderGrown() {
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); if (bloomPass) bloomPass.resolution.set(w / 2, h / 2); }
   const ms = Math.round(map.getBoundingClientRect().width * Math.min(2, DPR)) || 220; map.width = map.height = ms;
 }
 addEventListener('resize', resize); resize();
@@ -986,8 +1139,8 @@ function adapt(dt) {
   const fps = fpsN / fpsAcc; fpsAcc = fpsN = fpsT = 0;
   if (fps < 42 && Q.level < 3) {
     Q.level++;
-    if (Q.level === 1) renderer.setPixelRatio(Math.min(Q.base, 1.25));
-    if (Q.level === 2) { renderer.shadowMap.enabled = false; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); }
+    if (Q.level === 1) { renderer.setPixelRatio(Math.min(Q.base, 1.25)); dropFx('ao'); }
+    if (Q.level === 2) { dropFx('all'); renderer.shadowMap.enabled = false; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); }
     if (Q.level === 3) { renderer.setPixelRatio(1); scene.fog.far = 380; }
     resize();
   }
@@ -1039,7 +1192,8 @@ function frame(now) {
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) toastEl.className = ''; }
   if (state === 'play') drawMap(T);
   adapt(dt);
-  renderer.render(scene, camera);
+  frame2(); renderer.info.reset();
+  if (composer) { gradePass.uniforms.uNight.value = 1 - DAYF; composer.render(dt); } else renderer.render(scene, camera);
 }
 
 // ================= Grass =================
@@ -1121,10 +1275,11 @@ function skyUpdate(dt) {
   starPts.material.opacity = (1 - day) * 0.95;
   moonMesh.material.opacity = 1 - day;
   cloudMat.emissive.setRGB(0.6 * day + 0.06, 0.62 * day + 0.07, 0.68 * day + 0.1); cloudMat.color.setRGB(0.4 + 0.6 * day, 0.4 + 0.55 * day, 0.45 + 0.55 * day);
-  mats.win.emissiveIntensity = (1 - day) * 1.5;
+  mats.win.emissiveIntensity = (1 - day) * 1.4;
+  mats.lamp.color.setScalar(1.2 + (1 - day) * 1.3);
   halos.material.opacity = 1 - day;
   headL.intensity = (1 - day) * 60;
-  mats.glow.color.setScalar(1 + (1 - day) * 1.5);
+  mats.glow.color.setScalar(1.2 + (1 - day) * 3.5);
   if (Math.abs(_sd.y - lastBake) > 0.05) { lastBake = _sd.y; bakeEnv(); scene.environmentIntensity = 0.3 + 0.4 * day; }
 }
 function skyFollow() {
@@ -1369,8 +1524,6 @@ function frame2(now) { // wrap to place the arrow before rendering
   else arrow.visible = false;
   car.blob.position.y = WD.groundAt(P.x, P.z) - P.y + 0.04; car.blob.material.opacity = clamp(1 - (P.y - WD.groundAt(P.x, P.z)) / 8, 0.2, 1);
 }
-const origRender = renderer.render.bind(renderer);
-renderer.render = (s, c) => { frame2(); origRender(s, c); };
 
 // ================= Boot =================
 P.y = WD.groundAt(P.x, P.z);
@@ -1380,4 +1533,4 @@ $('loading').remove();
 booted = true; attachHeadlights(); skyUpdate(0); bakeEnv();
 if (!checkRest()) showMenu();
 requestAnimationFrame(frame);
-window.__game = { info: () => JSON.stringify({ ...renderer.info.render, q: Q.level }), P, ST, R, startRace, state: () => state, golden, setPlayer: (x, z, yaw) => { Object.assign(P, { x, z, yaw, y: WD.groundAt(x, z), speed: 0 }); camYaw = yaw; }, IN, hop, arrow: () => arrow.visible + " " + arrow.position.y.toFixed(1) + " P " + P.y.toFixed(1) + " st " + state, J: () => J, newJob: () => newJob(), setCar: (id) => { ST.car = id; setPlayerCar(); } };
+window.__game = { info: () => JSON.stringify({ ...renderer.info.render, q: Q.level, fx: FX }), fx: (ao, bl) => { if (aoPass) aoPass.enabled = ao; if (bloomPass) bloomPass.enabled = bl; }, bloomPass: () => bloomPass, P, ST, R, startRace, state: () => state, golden, setPlayer: (x, z, yaw) => { Object.assign(P, { x, z, yaw, y: WD.groundAt(x, z), speed: 0 }); camYaw = yaw; }, IN, hop, arrow: () => arrow.visible + " " + arrow.position.y.toFixed(1) + " P " + P.y.toFixed(1) + " st " + state, J: () => J, newJob: () => newJob(), setCar: (id) => { ST.car = id; setPlayerCar(); } };
