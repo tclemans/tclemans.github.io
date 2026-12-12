@@ -27,6 +27,14 @@ self.APPS = [
     added: "2026-12-12"
   },
   {
+    slug: "vroom-island",
+    title: "Vroom Island",
+    blurb: "A 3D island to drive anywhere for little kids. Jump ramps, pop balloons, collect stars and race friends round a track.",
+    category: "games",
+    icon: "icon.svg",
+    added: "2026-12-12"
+  },
+  {
     slug: "skyjo-scorekeeper",
     title: "Skyjo Scorekeeper",
     blurb: "Keeps score for two-player Skyjo, including the doubling penalty. Saves as you go.",
