@@ -12,7 +12,8 @@ https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0
    are recorded), then the clips are joined into common.mp3 and l0.mp3 to l4.mp3
    here, with clips.json saying where each clip starts and how long it is.
 """
-import json, os, subprocess, sys, tempfile
+import json, os, re, subprocess, sys, tempfile
+import numpy as np
 import soundfile as sf
 
 VOICE, SPEED = 'af_heart', 0.92
@@ -25,6 +26,37 @@ def key(text):  # 32-bit FNV-1a over code points, same as key() in index.html
         h = (h * 0x01000193) & 0xffffffff
     return '%08x' % h
 
+def speech_spans(s, sr):
+    """(start, end) sample spans of speech, split at pauses of 80 ms or more."""
+    f = int(sr * .01)
+    e = np.array([np.sqrt(np.mean(s[i * f:(i + 1) * f] ** 2)) for i in range(len(s) // f)])
+    on = e > e.max() * 10 ** (-35 / 20)
+    spans, i = [], 0
+    while i < len(on):
+        if on[i]:
+            j = i
+            while j < len(on) and on[j:j + 8].any():
+                j += 1
+            spans.append((i * f, j * f))
+            i = j
+        else:
+            i += 1
+    return spans
+
+def lone_letter(kk, letter):
+    """The model mangles a letter said on its own, so it says "Okay... B." and we keep the "B"."""
+    for carrier in ('Okay... {}.', 'Here it is: {}.', 'Say it with me... {}.'):
+        s, sr = kk.create(carrier.format(letter), voice=VOICE, speed=SPEED, lang='en-us')
+        spans = speech_spans(s, sr)
+        if len(spans) == 2:
+            a, b = spans[1]
+            a = max(0, a - int(sr * .03)); b = min(len(s), b + int(sr * .06))
+            out = s[a:b].copy()
+            fade = int(sr * .008)
+            out[:fade] *= np.linspace(0, 1, fade); out[-fade:] *= np.linspace(1, 0, fade)
+            return out, sr
+    raise RuntimeError('could not cut out the letter ' + letter)
+
 def record(lines, model, voices, work):
     todo = [(k, t) for k, t, _ in lines if not os.path.exists(os.path.join(work, k + '.mp3'))]
     if not todo:
@@ -32,7 +64,10 @@ def record(lines, model, voices, work):
     from kokoro_onnx import Kokoro
     kk = Kokoro(model, voices)
     for n, (k, text) in enumerate(todo, 1):
-        samples, sr = kk.create(text, voice=VOICE, speed=SPEED, lang='en-us')
+        if re.fullmatch('[A-Z]', text):
+            samples, sr = lone_letter(kk, text)
+        else:
+            samples, sr = kk.create(text, voice=VOICE, speed=SPEED, lang='en-us')
         with tempfile.NamedTemporaryFile(suffix='.wav') as w:
             sf.write(w.name, samples, sr)
             # trim silence at both ends; no ID3 tag or Xing frame, so clips can be joined
