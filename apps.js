@@ -19,6 +19,14 @@ self.CATEGORIES = [
 
 self.APPS = [
   {
+    slug: "spell-with-pip",
+    title: "Spell with Pip",
+    blurb: "A spelling game for ages 2 to 7. Pop letter balloons, solve Pip's riddles, spell words, and fix Pip's silly mistakes.",
+    category: "games",
+    icon: "icon.svg",
+    added: "2026-12-12"
+  },
+  {
     slug: "skyjo-scorekeeper",
     title: "Skyjo Scorekeeper",
     blurb: "Keeps score for two-player Skyjo, including the doubling penalty. Saves as you go.",

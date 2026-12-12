@@ -11,7 +11,7 @@ sw.js               offline cache
 assets/             shared CSS, favicon, self-hosted fonts, offline.js
 apps/<slug>/        one folder per app, each with its own index.html
 projects/<slug>/    screenshots and icon for a project in the Projects section
-skyjo/ dino/ kitten/  short links that redirect to the full app paths
+skyjo/ dino/ kitten/ spell/  short links that redirect to the full app paths
 ```
 
 ## Add a new app or game
