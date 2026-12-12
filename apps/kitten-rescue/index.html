@@ -173,6 +173,7 @@ svg{overflow:visible}
 .panel{background:var(--card);border-radius:26px;padding:18px;width:min(460px,100%);max-height:90dvh;overflow:auto;display:flex;flex-direction:column;gap:12px;font-size:17px}
 .panel h2{font-size:28px}
 .panel label.l{font-weight:700;display:block;margin-bottom:4px}
+.panel .note{font-size:14px;margin:6px 0 0;opacity:.75;line-height:1.3}
 .seg{display:flex;gap:6px;flex-wrap:wrap}
 .seg button{min-height:44px;padding:4px 14px;border-radius:14px;background:#efe4d2;font-weight:600}
 .seg button.on{background:var(--sun);color:#fff}
@@ -484,12 +485,13 @@ const PRAISE=['Purr-fect!','Meow-velous!','Paw-some!','You did it!','Super star!
 const PRAISE_X=['Ho ho ho!','Merry meow-mas!','Snow-tastic!','Jingle-purr-fect!','Fa-la-la-meow!'];
 
 const DEF={petName:'Whiskers',petBreed:'ginger',treats:0,rescued:{},unlocked:['ginger','gray','black'],perfects:0,rounds:0,items:[],wear:{},
-  settings:{add:true,sub:false,max:10,count:10,hint:'mistake',voice:true,sound:true,theme:'auto'}};
+  settings:{add:true,sub:false,max:10,count:10,hint:'mistake',voice:'rec',sound:true,theme:'auto'}};
 let S=null;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 S=Object.assign(JSON.parse(JSON.stringify(DEF)),S||{});
 S.settings=Object.assign({},DEF.settings,S.settings||{});
 S.wear=S.wear||{};S.items=S.items||[];
+if(S.settings.voice===true)S.settings.voice='rec';if(S.settings.voice===false)S.settings.voice='off';
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 
 const mix=(a,b,t)=>{const p=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),A=p(a),B=p(b);return'#'+A.map((v,i)=>Math.round(v+(B[i]-v)*t).toString(16).padStart(2,'0')).join('')};
@@ -591,7 +593,72 @@ const ding=()=>{tone(880,0,.15);tone(1320,.1,.3)};
 const boop=()=>tone(320,0,.3,'sine',.18,200);
 function tune(){if(X){[[659,1],[659,1],[659,2],[659,1],[659,1],[659,2],[659,1],[784,1],[523,1.5],[587,.5],[659,4]].reduce((t,[f,d])=>{tone(f,t,d*.22,'square',.05);tone(f*2,t,.08,'triangle',.03);return t+d*.24},0);return}
   const n=[523,659,784,659,698,880,784,0,659,784,1047,988,880,784,698,659,523];n.forEach((f,i)=>f&&tone(f,i*.32,.28,'square',.05))}
-function speak(t){if(!S.settings.voice||!('speechSynthesis' in window))return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.rate=.9;u.pitch=1.15;speechSynthesis.speak(u)}catch(e){}}
+/* ---------- voice ----------
+   The lines are recorded clips in voice/ (made with the Kokoro text-to-speech model, see voice/README.md).
+   If a clip is missing (or the grown-ups picked the device voice), the browser's own voice reads the line.
+   The pet's name is free text, so lines with it are recorded for the names in NAMED, and for any other
+   name a recorded line that says "your kitten" is played (the device voice still says the real name). */
+const NAMED=['Whiskers',...BREEDS.map(b=>b.name)];
+const T={
+  prob:(a,op,b)=>`What is ${a} ${op==='+'?'plus':'take away'} ${b}?`,
+  meet:n=>`A new kitten! Meet ${n}!`,tryAgain:'Try again!',got:g=>`You got ${/s$/.test(g)?'':/^[AEIOU]/i.test(g)?'an ':'a '}${g.toLowerCase()}!`,five:'Five extra fish!',
+  rescued:n=>`You rescued ${n} kittens!`,caught:n=>`You caught ${n} fish!`,parade:'Perfect! Kitten parade!',hear:'Meow! Can you hear me?',
+  bonus:p=>`Bonus game! Tap the fish for ${p}!`,bedSoon:p=>`Great job! Now it's time for ${p} to go to bed.`,
+  timesUp:p=>`Time's up! ${p} is getting sleepy. Let's tuck ${p} into bed!`,night:p=>`Goodnight, ${p}. Sweet dreams!`,
+  oneMore:p=>`One more minute, then ${p} goes to bed!`
+};
+/* the same lines without the pet's name */
+const ANY={bonus:'Bonus game! Tap the fish for your kitten!',bedSoon:`Great job! Now it's time for your kitten to go to bed.`,
+  timesUp:`Time's up! Your kitten is getting sleepy. Let's tuck your kitten into bed!`,night:'Goodnight, little kitten. Sweet dreams!',
+  oneMore:'One more minute, then your kitten goes to bed!'};
+const petLine=k=>[T[k](S.petName),ANY[k]];
+const MAX_FISH=60;
+/* every line, for the script that records the clips: [line, pack]
+   problems go in voice/p5.mp3 to p20.mp3 by their biggest number, fish counts in voice/fish.mp3, the rest in voice/common.mp3 */
+function allLines(){
+  const out=new Map(),add=(t,p='common')=>{if(!out.has(t))out.set(t,p)};
+  Object.values(T).forEach(v=>typeof v==='string'&&add(v));Object.values(ANY).forEach(v=>add(v));
+  PRAISE.concat(PRAISE_X).forEach(t=>add(t));
+  BREEDS.forEach(b=>add(T.meet(b.name)));ITEMS.forEach(i=>add(T.got(i.name)));
+  [5,10,15].forEach(n=>add(T.rescued(n)));
+  NAMED.forEach(n=>Object.keys(ANY).forEach(k=>add(T[k](n))));
+  for(let x=1;x<=20;x++)for(let y=1;y<=20;y++){const bin=m=>'p'+Math.ceil(m/5)*5;
+    if(x+y<=20)add(T.prob(x,'+',y),bin(x+y));if(y<x)add(T.prob(x,'-',y),bin(x))}
+  for(let n=0;n<=MAX_FISH;n++)add(T.caught(n),'fish');
+  return[...out];
+}
+/* same 32-bit FNV-1a as voice/make_voice.py */
+const key=t=>{let h=0x811c9dc5;for(const ch of t){h^=ch.codePointAt(0);h=Math.imul(h,0x01000193)>>>0}return h.toString(16).padStart(8,'0')};
+window.__kitten={allLines,key};
+/* clips.json: {key: [pack, byte offset, byte length]}; each pack is the clips' MP3 frames back to back */
+let CLIPS=null;
+const packs=new Map(),bufs=new Map();
+function pack(n){if(!packs.has(n))packs.set(n,fetch(`voice/${n}.mp3`).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).catch(e=>{packs.delete(n);throw e}));return packs.get(n)}
+const rec=()=>S.settings.voice==='rec'&&CLIPS&&ctx();
+/* fetch the packs a round needs before it starts */
+function warm(){if(!rec())return;pack('common').catch(()=>{});for(let m=5;m<=S.settings.max;m+=5)pack('p'+m).catch(()=>{})}
+fetch('voice/clips.json').then(r=>r.ok?r.json():null).then(j=>{if(j){CLIPS=new Map(Object.entries(j));if(S.settings.voice==='rec')pack('common').catch(()=>{})}}).catch(()=>{});
+function clip(t){const k=key(t);if(!bufs.has(k)){const[n,o,l]=CLIPS.get(k);
+  bufs.set(k,pack(n).then(b=>new Promise((ok,no)=>ctx().decodeAudioData(b.slice(o,o+l),ok,no))).catch(e=>{bufs.delete(k);throw e}))}return bufs.get(k)}
+let voice=null;
+function pickVoice(){try{const vs=speechSynthesis.getVoices().filter(v=>/^en[-_]/i.test(v.lang));if(!vs.length)return;
+  const good=v=>/natural|neural|premium|enhanced|online/i.test(v.name);
+  const pref=['Ava','Zoe','Samantha','Google US English','Microsoft Jenny','Microsoft Aria','Karen','Moira','Tessa','Daniel'];
+  voice=vs.find(v=>good(v)&&/en[-_]US/i.test(v.lang))||vs.find(good)||pref.map(n=>vs.find(v=>v.name.includes(n))).find(Boolean)||vs.find(v=>/en[-_]US/i.test(v.lang))||vs[0]}catch(e){}}
+if('speechSynthesis' in window){pickVoice();try{speechSynthesis.addEventListener('voiceschanged',pickVoice)}catch(e){}}
+let sayId=0,src=null;
+function hush(){sayId++;try{src&&src.stop()}catch(e){}src=null;try{speechSynthesis.cancel()}catch(e){}}
+/* say a line; t can be [line, recorded line to use if this one has no clip] */
+function speak(t){
+  const[line,alt]=Array.isArray(t)?t:[t];
+  hush();if(S.settings.voice==='off')return;const id=sayId;
+  const use=rec()&&[line,alt].find(x=>x&&CLIPS.has(key(x)));
+  if(use){clip(use).then(b=>{if(id!==sayId)return;const a=ctx(),s=a.createBufferSource();s.buffer=b;s.connect(a.destination);src=s;s.start()})
+    .catch(()=>{if(id===sayId)device(line)});return}
+  device(line);
+}
+function device(t){if(!('speechSynthesis' in window))return;
+  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);if(voice)u.voice=voice;u.lang=voice?voice.lang:'en-US';u.rate=.9;u.pitch=1.15;speechSynthesis.speak(u)}catch(e){}}
 
 function confetti(n=70){const cs=X?['#e53935','#2e9b4f','#ffc83d','#ffffff','#e53935','#7fd99a']:['#ff8a3d','#ffc83d','#7cd36b','#5fa8e0','#ff8fa3','#b9a3f0'];for(let i=0;i<n;i++){const c=document.createElement('i');c.className='conf';c.style.left=Math.random()*100+'vw';c.style.background=cs[i%cs.length];c.style.animationDuration=(2+Math.random()*2.5)+'s';c.style.animationDelay=Math.random()*.8+'s';document.body.appendChild(c);setTimeout(()=>c.remove(),5500)}}
 function sparks(el){const r=el.getBoundingClientRect();for(let i=0;i<8;i++){const s=document.createElement('span');s.className='spark';s.textContent='★';s.style.left=r.left+r.width/2-10+'px';s.style.top=r.top+r.height/2-14+'px';const a=i/8*Math.PI*2;s.style.setProperty('--dx',Math.cos(a)*70+'px');s.style.setProperty('--dy',Math.sin(a)*70+'px');document.body.appendChild(s);setTimeout(()=>s.remove(),900)}}
@@ -636,8 +703,8 @@ function makeProblem(){
 function renderPaws(){$('paws').classList.toggle('many',S.settings.count>10);$('paws').innerHTML=Array.from({length:S.settings.count},(_,i)=>{const r=R.results[i];return PAW.replace('class="paw"',`class="paw${r===undefined?(i===R.i?' now':''):r?' star':' done'}"`)}).join('')}
 function showFish(){const p=R.p;if(p.op==='+')$('fish').innerHTML=FISH('#ff8a3d').repeat(p.a)+'<span class="plus">+</span>'+FISH('#5fa8e0').repeat(p.b);
   else $('fish').innerHTML=Array.from({length:p.a},(_,i)=>`<span class="${i>=p.a-p.b?'gone':''}">${FISH('#ff8a3d')}</span>`).join('')}
-const sayProb=()=>speak(`What is ${R.p.a} ${R.p.op==='+'?'plus':'take away'} ${R.p.b}?`);
-function startRound(){R={i:0,first:0,results:[],kittens:[],streak:0,zoom:0};$('streak').textContent='';$('hcount').textContent='0';show('play');nextQ()}
+const sayProb=()=>speak(T.prob(R.p.a,R.p.op,R.p.b));
+function startRound(){warm();R={i:0,first:0,results:[],kittens:[],streak:0,zoom:0};$('streak').textContent='';$('hcount').textContent='0';show('play');nextQ()}
 function nextQ(){
   if(R.i>=S.settings.count)return endRound();
   R.p=makeProblem();R.missed=false;R.lock=false;R.breed=pickLost();
@@ -661,19 +728,19 @@ $('choices').addEventListener('click',e=>{
     const st=$('streak');st.textContent=R.streak>=2?`★ ${R.streak} in a row!`:'';st.classList.remove('hot');void st.offsetWidth;if(R.streak>=2)st.classList.add('hot');
     const PR=X?PRAISE.concat(PRAISE_X,PRAISE_X):PRAISE,pr=PR[rand(0,PR.length-1)];$('say').textContent=pr;speak(pr);ding();meow(.85+Math.random()*.5);sparks(btn);
     if(R.streak&&R.streak%3===0)zoomies();
-    if(isNew){const nb=BREEDS.find(b=>b.id===R.breed).name;$('scene').insertAdjacentHTML('beforeend',`<div class="newb">NEW kitten: ${nb}!</div>`);$('say').textContent=`New kitten! Meet ${nb}!`;setTimeout(()=>speak(`A new kitten! Meet ${nb}!`),700);confetti(25)}
+    if(isNew){const nb=BREEDS.find(b=>b.id===R.breed).name;$('scene').insertAdjacentHTML('beforeend',`<div class="newb">NEW kitten: ${nb}!</div>`);$('say').textContent=`New kitten! Meet ${nb}!`;setTimeout(()=>speak(T.meet(nb)),700);confetti(25)}
     $('prob').textContent=`${R.p.a} ${R.p.op==='+'?'+':'−'} ${R.p.b} = ${R.p.ans}`;
     const L=$('lost');L.classList.add('walk');
     setTimeout(()=>{L.classList.add('inside');const h=$('house');h.classList.remove('pop');void h.offsetWidth;h.classList.add('pop');$('hcount').textContent=R.kittens.length},1300);
     setTimeout(()=>{R.i++;nextQ()},2000);
   }else{
     R.missed=true;R.streak=0;$('streak').textContent='';btn.disabled=true;btn.classList.add('wrong');boop();
-    $('say').textContent='Oops! Try again. Count the fish!';speak('Try again');
+    $('say').textContent='Oops! Try again. Count the fish!';speak(T.tryAgain);
     if(S.settings.hint!=='never')showFish();
   }
 });
 $('hear').addEventListener('click',sayProb);
-$('quit').addEventListener('click',()=>{try{speechSynthesis.cancel()}catch(e){}if(timeUp)return bedtime();show('home')});
+$('quit').addEventListener('click',()=>{hush();if(timeUp)return bedtime();show('home')});
 
 function pickLost(){
   const normal=BREEDS.filter(b=>!b.magic),fresh=normal.filter(b=>!S.unlocked.includes(b.id)&&!R.kittens.includes(b.id));
@@ -714,9 +781,9 @@ function finish(perfect,caught){
   $('giftBtn').onclick=()=>{
     const g=$('giftBtn');if(g.classList.contains('open'))return;g.classList.add('open');tone(660,0,.1);tone(990,.1,.1);tone(1320,.2,.3);
     setTimeout(()=>{
-      if(gift){$('present').innerHTML=`<div class="reveal"><div class="gk">${catSVG(S.petBreed,{wear:Object.assign({},S.wear,{[gift.slot]:gift.id})})}</div>${gift.name} for ${S.petName}!<br><button class="soft" id="wearIt" style="margin-top:8px">Wear it!</button></div>`;speak(`You got a ${gift.name}!`);
+      if(gift){$('present').innerHTML=`<div class="reveal"><div class="gk">${catSVG(S.petBreed,{wear:Object.assign({},S.wear,{[gift.slot]:gift.id})})}</div>${gift.name} for ${S.petName}!<br><button class="soft" id="wearIt" style="margin-top:8px">Wear it!</button></div>`;speak(T.got(gift.name));
         $('wearIt').onclick=e=>{S.wear[gift.slot]=gift.id;save();$('rPet').innerHTML=petSVG();e.target.textContent='Looking good!';meow(1.2)}}
-      else{$('present').innerHTML=`<div class="reveal">5 extra fish for ${S.petName}!</div>`;speak('Five extra fish!')}
+      else{$('present').innerHTML=`<div class="reveal">5 extra fish for ${S.petName}!</div>`;speak(T.five)}
       sparks($('present'));confetti(30);
     },450);
   };
@@ -726,13 +793,13 @@ function finish(perfect,caught){
   $('rNews').innerHTML=news;$('rNews').style.cssText='display:flex;flex-direction:column;gap:10px;width:100%';
   $('rTip').textContent=perfect?'Visit the magic wardrobe to dress up your kitten!':`Get all ${n} right on the first try for a Kitten Parade and a magic kitten!`;
   show('results');flyFish(earned);if(newL>oldL||nb){confetti(40);meow(1.2)}
-  if(!perfect)speak(`You rescued ${n} kittens!`);
+  if(!perfect)speak(T.rescued(n));
   if(timeUp)resultsBedtime();
 }
 function fishCatch(done){
   const C=$('catch'),A=$('catchArea'),bar=$('catchBar');C.hidden=false;A.innerHTML='';
   let caught=0,timer=null;$('catchN').textContent='0';
-  $('catchMsg').textContent='Bonus! Catch the fish!';speak(`Bonus game! Tap the fish for ${S.petName}!`);
+  $('catchMsg').textContent='Bonus! Catch the fish!';speak(petLine('bonus'));if(rec())pack('fish').catch(()=>{});
   bar.style.transition='none';bar.style.width='100%';
   const spawn=()=>{
     const gold=Math.random()<.15,f=document.createElement('button');
@@ -754,7 +821,7 @@ function fishCatch(done){
     spawn();timer=setInterval(spawn,450);
     setTimeout(()=>{
       clearInterval(timer);A.innerHTML='';
-      $('catchMsg').textContent=`You caught ${caught} fish!`;speak(`You caught ${caught} fish!`);ding();
+      $('catchMsg').textContent=`You caught ${caught} fish!`;speak(T.caught(caught));ding();
       setTimeout(()=>{C.hidden=true;done(caught)},2200);
     },12000);
   },1600);
@@ -765,7 +832,7 @@ function parade(kits,done){
   const P=$('parade');P.hidden=false;
   const list=[S.petBreed,...kits];
   $('march').innerHTML=list.map((k,i)=>`<div class="marcher" style="animation-delay:${i*.45}s;left:-120px">${i===0?petSVG():catSVG(k)}</div>`).join('');
-  confetti(100);tune();speak('Perfect! Kitten parade!');
+  confetti(100);tune();speak(T.parade);
   let ended=false;const end=()=>{if(ended)return;ended=true;P.hidden=true;P.removeEventListener('click',end);done()};
   setTimeout(()=>P.addEventListener('click',end),800);
   setTimeout(end,7000+list.length*450);
@@ -818,7 +885,7 @@ function openSettings(){
   <div><label class="l">Counting fish helper</label>${seg('hint',[['always','Always'],['mistake','After a mistake'],['never','Never']])}</div>
   <div><label class="l">Christmas theme</label>${seg('theme',[['auto','All of December'],['xmas','Always on'],['off','Off']])}</div>
   <div id="ptBox"></div>
-  <div><label class="l">Read problems out loud</label>${seg('voice',[[true,'On'],[false,'Off']])}</div>
+  <div><label class="l">Voice</label>${seg('voice',[['rec','Recorded'],['device','This device'],['off','Off']])}<p class="note">Recorded is a natural voice made for this game. This device uses the phone's own reading voice.</p></div>
   <div><label class="l">Sounds</label>${seg('sound',[[true,'On'],[false,'Off']])}</div>
   <div><button class="soft" id="testSnd">Test sound</button> <span class="small" id="sndInfo"></span></div>
   <div class="row"><button class="soft danger" id="reset">Reset all progress</button><button class="candy" id="done">Done</button></div>`;
@@ -831,7 +898,7 @@ $('panel').addEventListener('click',e=>{
   if(b.dataset.t){st[b.dataset.t]=!st[b.dataset.t];if(!st.add&&!st.sub)st.add=true;openSettings()}
   else if(b.dataset.k){let v=b.dataset.v;v=v==='true'?true:v==='false'?false:isNaN(v)?v:+v;st[b.dataset.k]=v;if(b.dataset.k==='theme')applyTheme();openSettings()}
   else if(b.id==='reset'){if(!resetArm){resetArm=true;b.textContent='Tap again to erase everything';return}const keep=S.settings;S=JSON.parse(JSON.stringify(DEF));S.settings=keep;save();openSettings();renderHome()}
-  else if(b.id==='testSnd'){unlock();const was=S.settings.sound;S.settings.sound=true;meow();ding();S.settings.sound=was;const v=S.settings.voice;S.settings.voice=true;speak('Meow! Can you hear me?');S.settings.voice=v;$('sndInfo').textContent='Sound engine: '+(ac?ac.state:'not available');return}
+  else if(b.id==='testSnd'){unlock();const was=S.settings.sound;S.settings.sound=true;meow();ding();S.settings.sound=was;const v=S.settings.voice;if(v==='off')S.settings.voice='rec';speak(T.hear);S.settings.voice=v;$('sndInfo').textContent=(v==='device'||!CLIPS?('speechSynthesis' in window?'Voice: '+(voice?voice.name:'default'):'No voice on this device'):'Voice: recorded')+' · Sound: '+(ac?ac.state:'not available');return}
   else if(b.id==='done'){const n=$('nm').value.trim();if(n)S.petName=n;save();$('settings').hidden=true;renderHome()}
   if(b.dataset.t||b.dataset.k){const n=$('nm');if(n&&n.value.trim())S.petName=n.value.trim()}
   save();
@@ -850,12 +917,12 @@ function yawn(){tone(500,0,.9,'sine',.08,260);tone(750,0,.6,'triangle',.03,380)}
 function resultsBedtime(){
   $('again').innerHTML='<svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3a9 9 0 1 0 6 15A8 8 0 0 1 15 3z" fill="#fff"/></svg>Bedtime';
   $('rTip').textContent=`Time for ${S.petName} to sleep! Open your present, then tap Bedtime.`;
-  setTimeout(()=>speak(`Great job! Now it's time for ${S.petName} to go to bed.`),2500);
+  setTimeout(()=>speak(petLine('bedSoon')),2500);
   clearTimeout(bedAuto);bedAuto=setTimeout(bedtime,45000);
 }
 function bedtime(asleep){
   clearTimeout(graceT);clearTimeout(bedAuto);if(!$('bed').hidden)return;
-  try{speechSynthesis.cancel()}catch(e){}
+  hush();
   $('ptToast').classList.remove('on');
   ['parade','catch','settings'].forEach(id=>$(id).hidden=true);
   $('bedStars').innerHTML=Array.from({length:14},()=>`<span class="tw" style="left:${rand(3,95)}%;top:${rand(2,40)}%;font-size:${rand(10,22)}px;animation-delay:${(Math.random()*2.4).toFixed(2)}s">★</span>`).join('');
@@ -864,7 +931,7 @@ function bedtime(asleep){
   if(asleep)return tuckIn(true);
   $('bedTitle').textContent="Time's up!";
   $('bedSay').textContent=`${S.petName} is getting sleepy. Let's tuck ${S.petName} into bed!`;
-  yawn();setTimeout(()=>speak(`Time's up! ${S.petName} is getting sleepy. Let's tuck ${S.petName} into bed!`),400);
+  yawn();setTimeout(()=>speak(petLine('timesUp')),400);
   bedAuto=setTimeout(()=>tuckIn(),25000);
 }
 function tuckIn(quiet){
@@ -873,7 +940,7 @@ function tuckIn(quiet){
   $('bedTitle').textContent=`Goodnight, ${S.petName}!`;
   $('bedSay').textContent=quiet?`Shh... ${S.petName} is sleeping. Come back and play after a rest!`:`Sweet dreams! Come back and play after a rest.`;
   $('bedRest').textContent=PlayTime.restLine();
-  if(!quiet){lullaby();setTimeout(()=>speak(`Goodnight, ${S.petName}. Sweet dreams!`),300)}
+  if(!quiet){lullaby();setTimeout(()=>speak(petLine('night')),300)}
 }
 $('tuckBtn').addEventListener('click',()=>{unlock();tuckIn()});
 $('bedCat').addEventListener('click',()=>{if($('bed').classList.contains('tucked'))tone(330,0,.4,'sine',.05,300);else meow(.8)});
@@ -884,7 +951,7 @@ function placeBadge(id){const sc=$(id);if(!sc)return;
   ptBadge.classList.toggle('float',id!=='home'&&id!=='play')}
 PlayTime.hold($('bedGrown'),()=>PlayTime.gate(()=>PlayTime.openPanel(()=>{$('bedRest').textContent=PlayTime.restLine()})));
 PlayTime.init({
-  onWarn(){const id=curScreen();toast(id==='play'?'Last round before bed!':'One more minute until bedtime!');if(id!=='play')speak(`One more minute, then ${S.petName} goes to bed!`)},
+  onWarn(){const id=curScreen();toast(id==='play'?'Last round before bed!':'One more minute until bedtime!');if(id!=='play')speak(petLine('oneMore'))},
   onUp(){
     timeUp=true;const id=curScreen(),busy=!$('parade').hidden||!$('catch').hidden;
     if(id==='play'||busy){toast('Finish these kittens, then bedtime!',6000);graceT=setTimeout(bedtime,5*60000)}
