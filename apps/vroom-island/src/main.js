@@ -592,7 +592,7 @@ function updatePlayer(dt) {
     if (Math.abs(P.speed) > 3 && Math.random() < 0.6) sparks.spawn(P.x + rnd(-1, 1), P.y + 0.3, P.z + rnd(-1, 1), rnd(-3, 3), rnd(3, 6), rnd(-3, 3), 0.6, 0.25, 0xd6f4ff, 18);
   } else P.wet = false;
   // dust on sand / dirt
-  if (P.grounded && Math.abs(P.speed) > 12 && (surf === 'sand' || (XMAS && surf === 'grass')) && Math.random() < 0.5) puff(P.x - Math.sin(P.yaw) * 2, P.y + 0.3, P.z - Math.cos(P.yaw) * 2, XMAS && surf === 'grass' ? 0xffffff : 0xf3dca0, 1, 1, 0.5);
+  if (P.grounded && Math.abs(P.speed) > 12 && (surf === 'sand' || (XMAS && surf === 'grass' && !(P.x > 40 && P.x < 205 && P.z > 40 && P.z < 212))) && Math.random() < 0.3) puff(P.x - Math.sin(P.yaw) * 2.4, P.y + 0.15, P.z - Math.cos(P.yaw) * 2.4, XMAS && surf === 'grass' ? 0xf4f8ff : 0xf3dca0, 1, 0.8, 0.3);
   // car wash
   const w = W.wash;
   if (P.x > w.x0 && P.x < w.x1 && P.z > w.z0 && P.z < w.z1) {
