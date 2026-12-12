@@ -488,10 +488,11 @@ const withArt=w=>NO_ART.includes(w)?w:(/^[aeiou]/.test(w)&&w!=='umbrella'?'an ':
 
 /* ---------- saved progress ---------- */
 const KEY='spellWithPip.v1';
-const DEF={stars:[0,0,0,0,0],stk:{},rounds:0,recent:[[],[],[],[],[]],settings:{kid:'',count:5,case:'auto',theme:'auto',voice:true,rate:'normal',sound:true}};
+const DEF={stars:[0,0,0,0,0],stk:{},rounds:0,recent:[[],[],[],[],[]],settings:{kid:'',count:5,case:'auto',theme:'auto',voice:'pip',sound:true}};
 let S=null;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 S=Object.assign(JSON.parse(JSON.stringify(DEF)),S||{});
 S.settings=Object.assign({},DEF.settings,S.settings||{});
+if(S.settings.voice===true)S.settings.voice='pip';if(S.settings.voice===false)S.settings.voice='off';delete S.settings.rate;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 let X=false;
 
@@ -550,26 +551,82 @@ const yay=()=>[523,659,784,1047].forEach((f,i)=>tone(f,i*.09,.25,'triangle',.11)
 function tune(){if(X){[[659,1],[659,1],[659,2],[659,1],[659,1],[659,2],[659,1],[784,1],[523,1.5],[587,.5],[659,4]].reduce((t,[f,d])=>{tone(f,t,d*.22,'square',.05);tone(f*2,t,.08,'triangle',.03);return t+d*.24},0);return}
   [523,659,784,659,698,880,784,0,659,784,1047,988,880,784,698,659,523].forEach((f,i)=>f&&tone(f,i*.2,.18,'square',.05))}
 
-/* ---------- voice ---------- */
+/* ---------- voice ----------
+   Pip's lines are recorded clips in voice/ (made with the Kokoro text-to-speech model, see voice/README.md).
+   speak() takes one line or a list of lines; each line is one clip, played back to back.
+   If a clip is missing (or the grown-ups picked the device voice), the browser's own voice reads it. */
+const L=ch=>ch.toUpperCase();
+const NAMES={a:'ay',b:'bee',c:'see',d:'dee',e:'ee',f:'eff',g:'gee',h:'aitch',i:'eye',j:'jay',k:'kay',l:'el',m:'em',n:'en',o:'oh',p:'pee',q:'cue',r:'are',s:'ess',t:'tee',u:'you',v:'vee',w:'double you',x:'ex',y:'why',z:'zee'};
+/* device voices say "capital B" for a lone capital letter, so they get the letter's name instead */
+const forDevice=t=>t.replace(/\b([A-Z])\b(?=[.,!?]|\s+is\b|\s*$)/g,(m,c)=>NAMES[c.toLowerCase()]);
+const T={
+  find:c=>`Can you find the letter ${L(c)}?`,thats:c=>`That's ${L(c)}.`,findL:c=>`Find ${L(c)}!`,
+  isFor:w=>w.letter==='x'?`X! Fox ends with X!`:`${L(w.letter)}! ${L(w.letter)} is for ${w.word}!`,
+  startQ:'What letter does it start with?',riddle:'Riddle time!',whatAmI:'What am I?',
+  thatsA:w=>`That's ${withArt(w)}!`,tryAgain:'Try again!',yes:w=>`Yes! ${withArt(w)}!`,
+  spellIt:'Can you spell it?',hmm:c=>`Hmm, that's ${L(c)}.`,tryAnother:'Try another one!',
+  startsWith:w=>`${w} starts with ${L(w[0])}!`,lookFor:c=>`Look for ${L(c)}!`,fixed:'You fixed it!',
+  letMe:"Let me try! I'm a good speller!",uhoh:'Uh oh! I think I made a silly mistake. Can you find the wrong letter? Tap it!',
+  isRight:c=>`${L(c)} is right!`,findSilly:'Find the silly one.',found:'You found it!',whichGoes:'Which letter goes there?',tryL:c=>`Try ${L(c)}!`,
+  hooray:'Hooray!',did:(verb,n,what)=>`You ${verb} ${n} ${what}!`,amazing:'You are amazing!',merry:'Merry Christmas!',
+  hear:'Hi! I am Pip! Can you hear me?',bedSoon:`Great job! Now it's time for Pip to go to bed.`,timesUp:`Time's up! I'm getting sleepy. Can you tuck me into bed?`,
+  night:'Goodnight! Thank you for spelling with me. Sweet dreams!',oneMore:'One more minute, then Pip goes to bed!'
+};
+const HELLO_LINES=[`Hi! I'm Pip! Let's play with words!`,'Pick a game and we can spell together!','Tee hee! That tickles!','I love letters! Do you?','Ho ho ho! Merry Christmas!',`You're my best spelling buddy!`];
+const COUNTS=[3,5,8,10];
+/* every line Pip can say, for the script that records the clips */
+function allLines(){
+  const out=new Set(),add=t=>out.add(t);
+  Object.values(T).forEach(v=>typeof v==='string'&&add(v));
+  PRAISE.forEach(add);HELLO_LINES.forEach(add);
+  ABC.split('').forEach(c=>[L(c),T.find(c),T.thats(c),T.findL(c),T.hmm(c),T.lookFor(c),T.isRight(c),T.tryL(c)].forEach(add));
+  POOLS[0].forEach(w=>{add(T.isFor(w));add(w.word)});
+  POOLS.slice(1).forEach(p=>p.forEach(w=>{add(w.word);add(T.thatsA(w.word));add(T.yes(w.word));if(w.riddle)add(w.riddle)}));
+  POOLS[1].forEach(w=>add(T.startsWith(w.word)));
+  COUNTS.forEach(n=>{add(T.did('found',n,'letters'));add(T.did('spelled',n,'words'))});
+  return[...out];
+}
+/* same 32-bit FNV-1a as voice/make_voice.py */
+const key=t=>{let h=0x811c9dc5;for(const ch of t){h^=ch.codePointAt(0);h=Math.imul(h,0x01000193)>>>0}return h.toString(16).padStart(8,'0')};
+let CLIPS=null;
+fetch('voice/clips.json').then(r=>r.ok?r.json():null).then(j=>{if(j)CLIPS=new Set(j)}).catch(()=>{});
+const bufs=new Map();
+function clip(t){const k=key(t);if(!bufs.has(k))bufs.set(k,fetch(`voice/${k}.mp3`).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()})
+  .then(b=>new Promise((ok,no)=>ctx().decodeAudioData(b,ok,no))).catch(e=>{bufs.delete(k);throw e}));return bufs.get(k)}
+const usePip=parts=>S.settings.voice==='pip'&&CLIPS&&ctx()&&parts.every(t=>CLIPS.has(key(t)));
+function preload(parts){if(S.settings.voice==='pip'&&CLIPS&&ctx())parts.forEach(t=>{if(CLIPS.has(key(t)))clip(t).catch(()=>{})})}
 let voice=null;
 function pickVoice(){try{const vs=speechSynthesis.getVoices().filter(v=>/^en[-_]/i.test(v.lang));if(!vs.length)return;
-  const pref=['Samantha','Karen','Moira','Tessa','Google US English','Microsoft Aria','Microsoft Jenny','Microsoft Zira','Daniel'];
-  voice=pref.map(n=>vs.find(v=>v.name.includes(n))).find(Boolean)||vs.find(v=>/en[-_]US/i.test(v.lang)&&v.localService)||vs.find(v=>/en[-_]US/i.test(v.lang))||vs[0]}catch(e){}}
+  const good=v=>/natural|neural|premium|enhanced|online/i.test(v.name);
+  const pref=['Ava','Zoe','Samantha','Google US English','Microsoft Jenny','Microsoft Aria','Karen','Moira','Tessa','Daniel'];
+  voice=vs.find(v=>good(v)&&/en[-_]US/i.test(v.lang))||vs.find(good)||pref.map(n=>vs.find(v=>v.name.includes(n))).find(Boolean)||vs.find(v=>/en[-_]US/i.test(v.lang))||vs[0]}catch(e){}}
 if('speechSynthesis' in window){pickVoice();try{speechSynthesis.addEventListener('voiceschanged',pickVoice)}catch(e){}}
-let sayId=0,talkBox=null;
+let sayId=0,talkBox=null,src=null;
 function setTalk(on){const b=talkBox||$('pipBox');if(b)b.classList.toggle('talk',on)}
-/* say text out loud; cb runs once Pip has finished (or right away-ish when the voice is off) */
-function speak(t,cb,box){
-  const id=++sayId;talkBox=box||null;let done=false;
-  const fin=()=>{if(done)return;done=true;if(id===sayId){setTalk(false);cb&&cb()}};
-  const est=600+t.length*(S.settings.rate==='slow'?85:68);
-  if(!S.settings.voice||!('speechSynthesis' in window)){setTalk(true);setTimeout(()=>{if(id===sayId)setTalk(false)},Math.min(est,2500));setTimeout(fin,Math.min(est*.6,2600));return}
-  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);if(voice)u.voice=voice;u.lang=voice?voice.lang:'en-US';
-    u.rate=S.settings.rate==='slow'?.72:.88;u.pitch=1.35;u.onstart=()=>{if(id===sayId)setTalk(true)};u.onend=fin;u.onerror=fin;
+function hush(){sayId++;try{src&&src.stop()}catch(e){}src=null;try{speechSynthesis.cancel()}catch(e){}setTalk(false)}
+/* say one line or a list of lines; cb runs once Pip has finished */
+function speak(parts,cb,box){
+  parts=(Array.isArray(parts)?parts:[parts]).filter(Boolean);
+  hush();const id=sayId;talkBox=box||null;let done=false;
+  const fin=()=>{if(done)return;done=true;if(id===sayId){setTalk(false);src=null;cb&&cb()}};
+  const text=parts.map(t=>/[.,!?]$/.test(t)?t:t+'.').join(' ');
+  if(S.settings.voice==='off'){setTalk(true);setTimeout(()=>{if(id===sayId)setTalk(false)},Math.min(600+text.length*60,2500));setTimeout(fin,Math.min(400+text.length*40,2600));return}
+  if(usePip(parts)){
+    const loads=parts.map(clip);let i=0;setTalk(true);
+    const next=()=>{if(id!==sayId)return;if(i>=parts.length)return fin();
+      loads[i++].then(b=>{if(id!==sayId)return;const a=ctx(),s=a.createBufferSource();s.buffer=b;s.connect(a.destination);src=s;
+        s.onended=()=>setTimeout(next,90);s.start()}).catch(()=>{if(id===sayId)device(parts.slice(i-1).join(' '),id,fin)})};
+    next();return}
+  device(text,id,fin);
+}
+function device(text,id,fin){
+  const est=800+text.length*75;
+  if(!('speechSynthesis' in window)){setTimeout(fin,Math.min(est*.6,2600));return}
+  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(forDevice(text));if(voice)u.voice=voice;u.lang=voice?voice.lang:'en-US';
+    u.rate=.9;u.pitch=1.25;u.onstart=()=>{if(id===sayId)setTalk(true)};u.onend=fin;u.onerror=fin;
     speechSynthesis.speak(u);setTalk(true);setTimeout(fin,est+2500)}catch(e){fin()}
 }
-const L=ch=>ch.toUpperCase();
-const spellOut=w=>w.split('').map(L).join(', ');
+const spellOut=w=>w.split('').map(L);
 
 /* ---------- effects ---------- */
 function confetti(n=70){const cs=X?['#e53935','#2e9b4f','#ffc83d','#ffffff','#e53935','#7fd99a']:['#ff8a3d','#ffc83d','#7cd36b','#5fa8e0','#ff8fa3','#b9a3f0'];for(let i=0;i<n;i++){const c=document.createElement('i');c.className='conf';c.style.left=Math.random()*100+'vw';c.style.background=cs[i%cs.length];c.style.animationDuration=(2+Math.random()*2.5)+'s';c.style.animationDelay=Math.random()*.8+'s';document.body.appendChild(c);setTimeout(()=>c.remove(),5500)}}
@@ -611,9 +668,9 @@ function renderHome(){
     <span class="st"><span class="emo">⭐</span>${S.stars[i]}</span></button>`).join('');
 }
 $('levels').addEventListener('click',e=>{const b=e.target.closest('.lvl');if(!b)return;ctx();if(timeUp)return bedtime();startRound(+b.dataset.lv)});
-const HELLOS=()=>{const k=S.settings.kid;return[`Hi${k?' '+k:''}! I'm Pip! Let's play with words!`,'Pick a game and we can spell together!',`Tee hee! That tickles!`,X?'Ho ho ho! Merry Christmas!':'I love letters! Do you?',`You're my best spelling buddy${k?', '+k:''}!`]};
+const HELLOS=()=>[0,1,2,X?4:3,5].map(i=>HELLO_LINES[i]);
 let helloI=0;
-$('homePip').addEventListener('click',()=>{const t=HELLOS()[helloI++%5];$('homeBubble').textContent=t;$('homeBubble').style.animation='none';void $('homeBubble').offsetWidth;$('homeBubble').style.animation='';pipAct('wave',$('homePip').parentNode,1800);speak(t,null,$('homePip').parentNode)});
+$('homePip').addEventListener('click',()=>{const t=HELLOS()[helloI++%5],k=S.settings.kid;$('homeBubble').textContent=k&&/^Hi!|buddy!$/.test(t)?t.replace(/^Hi!/,`Hi ${k}!`).replace(/buddy!$/,`buddy, ${k}!`):t;$('homeBubble').style.animation='none';void $('homeBubble').offsetWidth;$('homeBubble').style.animation='';pipAct('wave',$('homePip').parentNode,1800);speak(t,null,$('homePip').parentNode)});
 
 /* ---------- a round ---------- */
 let R=null;
@@ -640,8 +697,8 @@ function nextWord(){
   R.w=R.list[R.i];R.miss=0;R.busy=false;renderDots();
   [startLetter,startSounds,startRiddle,startRiddle,startRiddle][R.lv]();
 }
-$('spk').addEventListener('click',()=>{if(!R||R.busy)return;pipAct('wave');speak(R.last||'')});
-$('quit').addEventListener('click',()=>{try{speechSynthesis.cancel()}catch(e){}sayId++;R=null;if(timeUp)return bedtime();show('home')});
+$('spk').addEventListener('click',()=>{if(!R||R.busy)return;pipAct('wave');speak(R.last||[])});
+$('quit').addEventListener('click',()=>{hush();R=null;if(timeUp)return bedtime();show('home')});
 
 /* level 1: pop the letter balloon */
 const BALLOON=c=>`<svg viewBox="0 0 100 150"><path d="M50 108q-6 16 4 26t-2 16" stroke="#8a6a4a" stroke-width="2" fill="none"/><path d="M50 4C24 4 8 26 8 50c0 28 22 52 42 58 20-6 42-30 42-58C92 26 76 4 50 4z" fill="${c}"/><path d="M44 108h12l-6 8z" fill="${c}"/><ellipse cx="32" cy="32" rx="9" ry="15" fill="#fff" opacity=".35" transform="rotate(25 32 32)"/></svg>`;
@@ -651,7 +708,7 @@ function startLetter(){
   const others=shuffle(ABC.split('').filter(c=>c!==t&&!(t==='b'&&c==='d')&&!(t==='d'&&c==='b')&&!(t==='p'&&c==='q')&&!(t==='q'&&c==='p'))).slice(0,2);
   const opts=shuffle([t,...others]);
   $('stage').innerHTML=`<div class="sky" id="sky">${opts.map((c,i)=>`<button class="balloon" data-c="${c}" aria-label="${L(c)}">${BALLOON(cols[i%cols.length])}<span class="L">${disp(c)}</span></button>`).join('')}</div>`;
-  say(`Find<span class="bigL">${disp(t)}</span>`,`Can you find the letter ${L(t)}?`);
+  say(`Find<span class="bigL">${disp(t)}</span>`,T.find(t));preload([T.isFor(w),T.thats(opts.find(c=>c!==t)),T.findL(t)]);
 }
 $('stage').addEventListener('click',e=>{
   if(!R||R.busy)return;
@@ -664,7 +721,7 @@ $('stage').addEventListener('click',e=>{
 function tapBalloon(b){
   const c=b.dataset.c,w=R.w;
   if(c!==w.letter){R.miss++;pop();b.classList.add('no');setTimeout(()=>b.classList.remove('no'),400);pipAct('hmm');
-    speak(`That's ${L(c)}. Find ${L(w.letter)}!`);
+    speak([T.thats(c),T.findL(w.letter)]);
     if(R.miss>=2)$('sky').querySelector(`[data-c="${w.letter}"]`).classList.add('hint');return}
   R.busy=true;pop();sparks(b,10);b.classList.add('pop');
   $('sky').querySelectorAll('.balloon').forEach(o=>{if(o!==b){o.style.transition='opacity .4s';o.style.opacity='0'}});
@@ -672,8 +729,7 @@ function tapBalloon(b){
     const cap=w.letter==='x'?`fo${disp('x')}`:`${disp(w.letter)} is for ${w.word}`;
     $('sky').insertAdjacentHTML('beforeend',`<div class="reveal"><div class="picCard"><span class="emo">${w.pic}</span><span class="cap">${cap}</span></div></div>`);
     pipAct('cheer');ding();
-    const line=w.letter==='x'?`${L('x')}! Fox ends with ${L('x')}!`:`${L(w.letter)}! ${L(w.letter)} is for ${w.word}!`;
-    say(`${disp(w.letter)} is for ${w.word}!`,line,()=>wordDone(1100));
+    say(`${disp(w.letter)} is for ${w.word}!`,T.isFor(w),()=>wordDone(1100));
   },330);
 }
 
@@ -691,7 +747,7 @@ function startSounds(){
   const shown=w.word.split('').map((_,i)=>i>0);
   $('stage').innerHTML=`<div class="picCard"><span class="emo">${w.pic}</span></div>${slotsHTML(w.word,{shown})}${tilesHTML(shuffle([w.word[0],...distractors(w.word,2)]),true)}`;
   $('slots').children[0].classList.add('next');
-  say(`What letter does it start with?`,`${w.word}. What letter does ${w.word} start with?`);
+  say(`What letter does it start with?`,[w.word,T.startQ]);preload([T.startsWith(w.word),...PRAISE]);
 }
 
 /* levels 3 to 5: riddle, then spell (or fix Pip's spelling) */
@@ -699,31 +755,31 @@ function startRiddle(){
   const w=R.w,pool=POOLS[R.lv].filter(o=>o.pic!==w.pic&&o.word!==w.word&&(X||!o.x));
   const opts=shuffle([w,...shuffle(pool).slice(0,2)]);R.opts=opts;
   $('stage').innerHTML=`<p class="riddleHelp">Tap the right picture!</p><div class="choices">${opts.map((o,i)=>`<button class="choice" data-i="${i}" aria-label="${o.word}"><span class="emo">${o.pic}</span></button>`).join('')}</div>`;
-  say(`${w.riddle} <b>What am I?</b>`,`Riddle time! ${w.riddle} What am I?`);
+  say(`${w.riddle} <b>What am I?</b>`,[T.riddle,w.riddle,T.whatAmI]);preload([T.yes(w.word),...opts.map(o=>T.thatsA(o.word)),T.tryAgain,w.word,...w.word.split('').map(L),T.spellIt,...PRAISE]);
 }
 function tapChoice(ch){
   const o=R.opts[+ch.dataset.i],w=R.w;
-  if(o!==w){R.miss++;boop();wiggle(ch);pipAct('hmm');speak(`That's ${withArt(o.word)}! Try again.`);
+  if(o!==w){R.miss++;boop();wiggle(ch);pipAct('hmm');speak([T.thatsA(o.word),T.tryAgain]);
     if(R.miss>=2)[...$('stage').querySelectorAll('.choice')].find(c=>R.opts[+c.dataset.i]===w).classList.add('hint');return}
   R.busy=true;ding();ch.classList.remove('hint');ch.classList.add('right');sparks(ch);pipAct('cheer');
   $('stage').querySelectorAll('.choice').forEach(c=>{if(c!==ch)c.classList.add('fade')});
   const oops=R.lv>=3&&R.i%3===2;
-  speak(`Yes! ${withArt(w.word)}!`,()=>oops?startOops():startSpell());
+  speak(T.yes(w.word),()=>oops?startOops():startSpell());
 }
 function startSpell(){
   const w=R.w,word=w.word;R.pos=0;R.target=word;R.slotMiss=0;R.busy=false;
   const extra=[0,0,0,1,2][R.lv];
   $('stage').innerHTML=`<div class="picCard"><span class="emo">${w.pic}</span></div>${slotsHTML(word,{ghost:R.lv===2})}${tilesHTML(shuffle([...word.split(''),...distractors(word,extra)]))}`;
   $('slots').children[0].classList.add('next');
-  say(R.lv===2?`Spell it! Follow the dotted letters.`:`Spell the word!`,`Can you spell ${word}?`);
+  say(R.lv===2?`Spell it! Follow the dotted letters.`:`Spell the word!`,T.spellIt);
 }
 function tapTile(t){
   if(R.mode==='fix')return tapFix(t);
   const c=t.dataset.c,need=R.target[R.pos];
   if(c!==need){R.miss++;R.slotMiss++;boop();t.classList.remove('no');void t.offsetWidth;t.classList.add('no');pipAct('hmm');
     if(R.slotMiss>=2){const h=[...$('tiles').children].find(x=>!x.classList.contains('used')&&x.dataset.c===need);if(h)h.classList.add('hint');
-      speak(R.lv===1?`${R.target} starts with ${L(need)}!`:`Look for ${L(need)}!`)}
-    else speak(R.lv===1?`Hmm, that's ${L(c)}. Listen: ${R.target}.`:`That's ${L(c)}. Try another one!`);
+      speak(R.lv===1?T.startsWith(R.target):T.lookFor(need))}
+    else speak(R.lv===1?[T.hmm(c),R.target]:[T.thats(c),T.tryAnother]);
     return}
   const slot=$('slots').children[R.pos],i=R.pos;R.pos++;R.slotMiss=0;
   t.classList.remove('hint');t.classList.add('used');click(i);
@@ -736,16 +792,16 @@ function tapTile(t){
   const cs=getComputedStyle(t),v=n=>cs.getPropertyValue(n);
   fly(t,slot,`<div class="tile" style="--a:${v('--a')};--b:${v('--b')};--c:${v('--c')}">${disp(c)}</div>`,()=>{
     slot.innerHTML=disp(c);slot.classList.add('fill');
-    if(finished)setTimeout(celebrate,250);
+    if(finished)setTimeout(celebrate,450);
   });
 }
 function celebrate(){
   const w=R.w,word=w.word,slots=[...$('slots').children];R.busy=true;
   pipAct('cheer',undefined,1500);yay();sparks($('slots'),12);
   slots.forEach((s,i)=>setTimeout(()=>{s.classList.remove('hop');void s.offsetWidth;s.classList.add('hop')},i*260));
-  const praise=pick(PRAISE)+(S.settings.kid&&Math.random()<.4?' '+S.settings.kid+'!':'');
-  const line=R.lv===1?`${L(word[0])}! ${word} starts with ${L(word[0])}! ${praise}`:`${spellOut(word)}. ${word}! ${R.fixed?'You fixed it! ':''}${praise}`;
-  $('sayTxt').innerHTML=praise;R.fixed=false;
+  const praise=pick(PRAISE),k=S.settings.kid;
+  const line=R.lv===1?[T.startsWith(word),praise]:[...spellOut(word),word,R.fixed&&T.fixed,praise];
+  $('sayTxt').textContent=praise+(k&&Math.random()<.5?` ${k}!`:'');R.fixed=false;
   speak(line,()=>wordDone(500));
 }
 
@@ -756,12 +812,12 @@ function startOops(){
   R.target=word;R.bad=bad;R.mode='find';R.slotMiss=0;R.busy=true;
   $('stage').innerHTML=`<div class="picCard"><span class="emo">${w.pic}</span></div>${slotsHTML(word)}<div class="tiles" id="tiles"></div>`;
   const slots=[...$('slots').children];
-  say(`Let me try! I'm a good speller!`,`Let me try! I can spell ${word}!`,()=>{
+  say(`Let me try! I'm a good speller!`,T.letMe,()=>{
     const ws=word.split('').map((c,i)=>i===bad?wrong:c);let i=0;
     const step=()=>{if(!R||R.w!==w)return;
       if(i>=ws.length){
         pipAct('hmm');slots.forEach(s=>s.classList.add('oopsable'));R.busy=false;
-        say(`Oops! Tap my <b>silly letter!</b>`,`Uh oh! I think I made a silly mistake. Can you find the wrong letter? Tap it!`);return}
+        say(`Oops! Tap my <b>silly letter!</b>`,T.uhoh);return}
       const s=slots[i];s.innerHTML=disp(ws[i]);s.classList.add('fill');s.dataset.c=ws[i];click(i);speak(L(ws[i]));i++;setTimeout(step,650)};
     step();
   });
@@ -769,7 +825,7 @@ function startOops(){
 function tapOops(sl){
   if(R.mode!=='find')return;
   const i=+sl.dataset.i;
-  if(i!==R.bad){R.miss++;R.slotMiss++;boop();wiggle(sl);speak(`${L(R.target[i])} is right! Find the silly one.`);
+  if(i!==R.bad){R.miss++;R.slotMiss++;boop();wiggle(sl);speak([T.isRight(R.target[i]),T.findSilly]);
     if(R.slotMiss>=2)$('slots').children[R.bad].classList.add('hint');return}
   R.mode='fix';R.slotMiss=0;pop();sparks(sl,6);
   $('slots').querySelectorAll('.slot').forEach(s=>s.classList.remove('oopsable','hint'));
@@ -778,16 +834,16 @@ function tapOops(sl){
     sl.classList.remove('out','fill','bad');sl.innerHTML='';sl.classList.add('next');
     const need=R.target[R.bad];
     $('tiles').outerHTML=tilesHTML(shuffle([need,...distractors(R.target,2,sl.dataset.c||'')]),true);
-    say(`Which letter goes here?`,`You found it! ${R.target}. Which letter goes there?`);
+    say(`Which letter goes here?`,[T.found,R.target,T.whichGoes]);
   },560);
 }
 function tapFix(t){
   const c=t.dataset.c,need=R.target[R.bad],slot=$('slots').children[R.bad];
   if(c!==need){R.miss++;R.slotMiss++;boop();t.classList.remove('no');void t.offsetWidth;t.classList.add('no');
-    if(R.slotMiss>=2){[...$('tiles').children].find(x=>x.dataset.c===need).classList.add('hint');speak(`Try ${L(need)}!`)}
-    else speak(`That's ${L(c)}. Listen: ${R.target}.`);return}
+    if(R.slotMiss>=2){[...$('tiles').children].find(x=>x.dataset.c===need).classList.add('hint');speak(T.tryL(need))}
+    else speak([T.thats(c),R.target]);return}
   R.busy=true;R.mode=null;R.fixed=true;t.classList.add('used');click(3);slot.classList.remove('next');speak(L(c));
-  fly(t,slot,`<div class="tile">${disp(c)}</div>`,()=>{slot.innerHTML=disp(c);slot.classList.add('fill');setTimeout(celebrate,250)});
+  fly(t,slot,`<div class="tile">${disp(c)}</div>`,()=>{slot.innerHTML=disp(c);slot.classList.add('fill');setTimeout(celebrate,450)});
 }
 
 function wordDone(wait){
@@ -805,7 +861,7 @@ function finish(){
   $('rStars').textContent=`+${n}`;
   $('rStk').innerHTML=R.got.map((w,i)=>`<div class="stk" style="animation-delay:${.4+i*.18}s"><span class="emo">${w.pic}</span></div>`).join('');
   show('results');confetti();tune();
-  setTimeout(()=>speak(`Hooray! You ${verb} ${n} ${what}! ${X?'Merry Christmas!':'You are amazing!'}`,null,$('rPip')),900);
+  setTimeout(()=>speak([T.hooray,T.did(verb,n,what),X?T.merry:T.amazing],null,$('rPip')),900);
   if(timeUp)resultsBedtime();
 }
 $('again').addEventListener('click',()=>{if(timeUp)return bedtime();startRound(R?R.lv:0)});
@@ -825,7 +881,7 @@ function renderBook(){
   $('bookSum').textContent=`${have} of ${all} stickers found. Tap a sticker to hear it!`;
 }
 $('bookList').addEventListener('click',e=>{const b=e.target.closest('.bs[data-w]');if(!b)return;const w=b.dataset.w;
-  b.classList.remove('say');void b.offsetWidth;b.classList.add('say');speak(b.dataset.lv==='0'?w:`${w}. ${spellOut(w)}. ${w}!`)});
+  b.classList.remove('say');void b.offsetWidth;b.classList.add('say');speak(b.dataset.lv==='0'?w:[w,...spellOut(w),w])});
 
 /* ---------- grown-up settings (press and hold) ---------- */
 let holdT=null;const gear=$('gear');
@@ -844,8 +900,7 @@ function openSettings(){
   <div><label class="l">Letters look like</label>${seg('case',[['auto','Auto'],['lower','abc'],['upper','ABC']])}<p class="note">Auto shows capitals in Letter Balloons and small letters in the word games.</p></div>
   <div><label class="l">Christmas theme</label>${seg('theme',[['auto','All of December'],['xmas','Always on'],['off','Off']])}</div>
   <div id="ptBox"></div>
-  <div><label class="l">Pip talks out loud</label>${seg('voice',[[true,'On'],[false,'Off']])}</div>
-  <div><label class="l">Talking speed</label>${seg('rate',[['normal','Normal'],['slow','Slow']])}</div>
+  <div><label class="l">Pip's voice</label>${seg('voice',[['pip','Recorded'],['device','This device'],['off','Off']])}<p class="note">Recorded is a natural voice made for this game. This device uses the phone's own reading voice.</p></div>
   <div><label class="l">Sounds</label>${seg('sound',[[true,'On'],[false,'Off']])}</div>
   <div class="row" style="justify-content:flex-start"><button class="soft" id="testSnd">Test sound</button><span class="small" id="sndInfo"></span></div>
   <div class="row"><button class="soft danger" id="reset">Reset stars and stickers</button><button class="candy" id="done">Done</button></div>`;
@@ -857,7 +912,7 @@ $('panel').addEventListener('click',e=>{
   const nm=$('nm');if(nm)st.kid=nm.value.trim();
   if(b.dataset.k){let v=b.dataset.v;v=v==='true'?true:v==='false'?false:isNaN(v)?v:+v;st[b.dataset.k]=v;if(b.dataset.k==='theme')applyTheme();openSettings()}
   else if(b.id==='reset'){if(!resetArm){resetArm=true;b.textContent='Tap again to erase';return}const keep=S.settings;S=JSON.parse(JSON.stringify(DEF));S.settings=keep;save();openSettings()}
-  else if(b.id==='testSnd'){unlock();const s=st.sound,v=st.voice;st.sound=true;st.voice=true;ding();speak('Hi! I am Pip! Can you hear me?');st.sound=s;st.voice=v;$('sndInfo').textContent=('speechSynthesis' in window?'Voice: '+(voice?voice.name:'default'):'No voice on this device')+' · Sound: '+(ac?ac.state:'not available');return}
+  else if(b.id==='testSnd'){unlock();const s=st.sound,v=st.voice;st.sound=true;if(v==='off')st.voice='pip';ding();speak(T.hear);st.sound=s;st.voice=v;$('sndInfo').textContent=(st.voice==='device'||!CLIPS?('speechSynthesis' in window?'Voice: '+(voice?voice.name:'default'):'No voice on this device'):'Voice: recorded')+' · Sound: '+(ac?ac.state:'not available');return}
   else if(b.id==='done'){save();$('settings').hidden=true;renderHome();return}
   save();
 });
@@ -870,12 +925,12 @@ function lullaby(){const B=.42;[[330,.5],[330,.5],[392,1.5],[330,.5],[330,.5],[3
 function yawn(){tone(500,0,.9,'sine',.08,260);tone(750,0,.6,'triangle',.03,380)}
 function resultsBedtime(){
   $('again').innerHTML='<svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3a9 9 0 1 0 6 15A8 8 0 0 1 15 3z" fill="#fff"/></svg>Bedtime';
-  setTimeout(()=>speak(`Great job! Now it's time for Pip to go to bed.`,null,$('rPip')),4200);
+  setTimeout(()=>speak(T.bedSoon,null,$('rPip')),4200);
   clearTimeout(bedAuto);bedAuto=setTimeout(bedtime,40000);
 }
 function bedtime(asleep){
   clearTimeout(graceT);clearTimeout(bedAuto);if(!$('bed').hidden)return;
-  try{speechSynthesis.cancel()}catch(e){}sayId++;R=null;
+  hush();R=null;
   $('ptToast').classList.remove('on');$('settings').hidden=true;
   $('bedStars').innerHTML=Array.from({length:14},()=>`<span class="tw" style="left:${rand(3,95)}%;top:${rand(2,40)}%;font-size:${rand(10,22)}px;animation-delay:${(Math.random()*2.4).toFixed(2)}s">★</span>`).join('');
   const B=$('bed');B.classList.remove('tucked');B.hidden=false;
@@ -883,7 +938,7 @@ function bedtime(asleep){
   if(asleep)return tuckIn(true);
   $('bedTitle').textContent="Time's up!";
   $('bedSay').textContent=`Pip is getting sleepy. Let's tuck Pip into bed!`;
-  yawn();setTimeout(()=>speak(`Time's up! I'm getting sleepy. Can you tuck me into bed?`,null,$('bedPip')),400);
+  yawn();setTimeout(()=>speak(T.timesUp,null,$('bedPip')),400);
   bedAuto=setTimeout(()=>tuckIn(),25000);
 }
 function tuckIn(quiet){
@@ -892,7 +947,7 @@ function tuckIn(quiet){
   $('bedTitle').textContent='Goodnight, Pip!';
   $('bedSay').textContent=quiet?`Shh... Pip is sleeping. Come back and spell after a rest!`:`Sweet dreams! Come back and spell after a rest.`;
   $('bedRest').textContent=PlayTime.restLine();
-  if(!quiet){lullaby();setTimeout(()=>speak(`Goodnight! Thank you for spelling with me. Sweet dreams!`,null,$('bedPip')),300)}
+  if(!quiet){lullaby();setTimeout(()=>speak(T.night,null,$('bedPip')),300)}
 }
 $('tuckBtn').addEventListener('click',()=>{unlock();tuckIn()});
 function placeBadge(id){if(typeof ptBadge==='undefined')return;const sc=$(id);if(!sc)return;
@@ -902,7 +957,7 @@ function placeBadge(id){if(typeof ptBadge==='undefined')return;const sc=$(id);if
   ptBadge.classList.toggle('float',id!=='home'&&id!=='play')}
 PlayTime.hold($('bedGrown'),()=>PlayTime.gate(()=>PlayTime.openPanel(()=>{$('bedRest').textContent=PlayTime.restLine()})));
 PlayTime.init({
-  onWarn(){const id=curScreen();toast(id==='play'?'Last game before bed!':'One more minute until bedtime!');if(id!=='play')speak(`One more minute, then Pip goes to bed!`)},
+  onWarn(){const id=curScreen();toast(id==='play'?'Last game before bed!':'One more minute until bedtime!');if(id!=='play')speak(T.oneMore)},
   onUp(){
     timeUp=true;const id=curScreen();
     if(id==='play'){toast('Finish these words, then bedtime!',6000);graceT=setTimeout(bedtime,5*60000)}
@@ -917,7 +972,7 @@ applyTheme();
 show('home');
 if(PlayTime.locked()){timeUp=true;bedtime(true)}
 /* for screenshots: ?demo=<level>&step=<n> */
-window.__pip={startRound,get R(){return R},show,applyTheme,S};
+window.__pip={startRound,get R(){return R},show,applyTheme,S,allLines,key};
 }
 </script>
 <script src="../../assets/offline.js"></script>
