@@ -7,7 +7,8 @@
  *   3. Bump CACHE_VERSION in sw.js so phones pick up the change offline.
  *
  * Fields: slug (folder name), title, blurb (one sentence), category (an id from
- * CATEGORIES below), icon (optional, path inside the app folder), added (YYYY-MM-DD).
+ * CATEGORIES below), icon (optional, path inside the app folder), files (optional: other
+ * files in the app folder to keep for offline play), added (YYYY-MM-DD).
  *
  * The home page shows one section per category, in the order listed here, and skips
  * empty ones. To add a new section, add a line to CATEGORIES.
@@ -18,6 +19,15 @@ self.CATEGORIES = [
 ];
 
 self.APPS = [
+  {
+    slug: "vroom-island",
+    title: "Vroom Island",
+    blurb: "A 3D island to drive anywhere for little kids. Jump ramps, pop balloons, collect stars and race friends round a track.",
+    category: "games",
+    icon: "icon.svg",
+    files: ["game.js"],
+    added: "2026-12-12"
+  },
   {
     slug: "skyjo-scorekeeper",
     title: "Skyjo Scorekeeper",

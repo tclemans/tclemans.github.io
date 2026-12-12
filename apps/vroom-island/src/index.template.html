@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="icon.svg">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Vroom Island</title>
+<meta name="claude:search" content="A 3D open-world driving game for young kids. Pick a cute car with an animal driver, then cruise a sunny island town, jump ramps, bounce on trampolines, pop balloons, collect stars and power-ups, hunt golden stars and race friends round a track. One-finger touch steering, nothing can go wrong, with a grown-up play-time limit.">
+<!--FONTS--><style>@font-face{font-family:'Baloo 2';font-style:normal;font-weight:400 800;font-display:swap;src:url(baloo2.woff2) format('woff2')}</style><!--/FONTS-->
+<style>
+/* VOICE: cheerful, toddler-proof; nothing can go wrong
+   IDEA: a toy-box island you can drive anywhere on
+   PICTURE: the whole screen is the 3D island; big round buttons like toy dashboard knobs
+   COLOUR and TYPE: sky blue, candy red, sunny yellow; Baloo 2 bubbly lettering */
+:root{color-scheme:light;--red:#e8262b;--yel:#ffcc1a;--ink:#20263a;--sky:#47a8f5}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#bfe9ff;font-family:"Baloo 2",system-ui,sans-serif;color:var(--ink);
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;overscroll-behavior:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:4px solid #fff;outline-offset:3px}
+#touch{position:fixed;inset:0;touch-action:none}
+#hud{display:none}#hud.on{display:block}
+.pill{position:fixed;display:flex;align-items:center;gap:6px;background:#fff;border-radius:999px;padding:4px 16px 4px 8px;font-weight:800;line-height:1;
+  box-shadow:0 5px 0 rgba(0,0,0,.14);font-size:clamp(24px,5vw,36px);pointer-events:none}
+.pill svg{width:1.15em;height:1.15em}
+#stars{top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));color:#d48a00}
+#stars.bump{animation:bump .35s}
+@keyframes bump{40%{transform:scale(1.18)}}
+#gold{top:calc(max(10px,env(safe-area-inset-top)) + clamp(44px,8vw,58px));left:max(10px,env(safe-area-inset-left));font-size:clamp(17px,3.4vw,24px);color:#8a5a00;background:#fff4c2}
+#mapWrap{position:fixed;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));width:clamp(96px,22vmin,150px);aspect-ratio:1;
+  border-radius:50%;border:5px solid #fff;box-shadow:0 5px 0 rgba(0,0,0,.14);overflow:hidden;background:#5cc8f2;pointer-events:none}
+#map{width:100%;height:100%;display:block}
+.side{position:fixed;right:max(10px,env(safe-area-inset-right));display:flex;gap:10px;top:calc(max(10px,env(safe-area-inset-top)) + clamp(96px,22vmin,150px) + 14px)}
+.round{width:52px;height:52px;border-radius:50%;background:#fff;display:grid;place-items:center;box-shadow:0 4px 0 rgba(0,0,0,.14);position:relative}
+.round svg{width:30px;height:30px}
+.holding::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:5px solid var(--red);clip-path:inset(0 0 0 0);animation:ring 1.5s linear forwards}
+@keyframes ring{from{clip-path:polygon(50% 50%,50% 0,50% 0)}25%{clip-path:polygon(50% 50%,50% 0,100% 0,100% 50%)}50%{clip-path:polygon(50% 50%,50% 0,100% 0,100% 100%,50% 100%)}75%{clip-path:polygon(50% 50%,50% 0,100% 0,100% 100%,0 100%,0 50%)}to{clip-path:polygon(50% 50%,50% 0,100% 0,100% 100%,0 100%,0 0,50% 0)}}
+#btnHop{position:fixed;right:max(18px,env(safe-area-inset-right));bottom:max(22px,env(safe-area-inset-bottom));width:clamp(96px,20vmin,128px);height:clamp(96px,20vmin,128px);
+  border-radius:50%;background:var(--red);color:#fff;box-shadow:0 8px 0 #9e1216,0 12px 24px rgba(0,0,0,.25);font-weight:800;font-size:clamp(20px,4vmin,26px);display:grid;place-items:center;line-height:1}
+#btnHop svg{width:46%;height:46%;margin-bottom:-6px}
+#btnHonk{position:fixed;right:calc(max(18px,env(safe-area-inset-right)) + clamp(96px,20vmin,128px) + 14px);bottom:max(22px,env(safe-area-inset-bottom));width:clamp(64px,13vmin,84px);height:clamp(64px,13vmin,84px);
+  border-radius:50%;background:var(--yel);box-shadow:0 6px 0 #b88a00,0 10px 20px rgba(0,0,0,.2);display:grid;place-items:center}
+#btnHonk svg{width:56%;height:56%}
+#btnHop.down,#btnHonk.down{transform:translateY(5px);box-shadow:0 2px 0 rgba(0,0,0,.3)}
+#joy{position:fixed;left:0;top:0;width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;background:rgba(255,255,255,.28);border:4px solid rgba(255,255,255,.75);
+  opacity:0;transition:opacity .15s;pointer-events:none}
+#joy.on{opacity:1}
+#knob{position:absolute;left:50%;top:50%;width:66px;height:66px;border-radius:50%;background:#fff;box-shadow:0 4px 10px rgba(0,0,0,.25);transform:translate(-50%,-50%)}
+#hint{position:fixed;left:max(24px,env(safe-area-inset-left));bottom:max(28px,env(safe-area-inset-bottom));pointer-events:none;display:flex;align-items:center;gap:10px;color:#fff;font-weight:700;font-size:18px;text-shadow:0 2px 0 rgba(0,0,0,.25);opacity:.9}
+#hint i{width:70px;height:70px;border-radius:50%;border:4px dashed rgba(255,255,255,.85);display:block;animation:pulse 1.6s infinite}
+@keyframes pulse{50%{transform:scale(1.1)}}
+#power{position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%) scale(0);transition:transform .25s;background:var(--c,#ff4f9a);color:#fff;border-radius:999px;padding:6px 18px 10px;
+  font-weight:800;font-size:22px;box-shadow:0 5px 0 rgba(0,0,0,.18);pointer-events:none;min-width:150px;text-align:center}
+#power.on{transform:translateX(-50%) scale(1)}
+#power::before{content:attr(data-label)}
+#power[data-p=rocket]::before{content:"Rocket"}#power[data-p=giant]::before{content:"Giant"}#power[data-p=bouncy]::before{content:"Bouncy"}#power[data-p=rainbow]::before{content:"Rainbow"}#power[data-p=magnet]::before{content:"Magnet"}
+#powerBar{display:block;height:6px;border-radius:3px;background:#fff;margin-top:2px;transform-origin:left}
+#raceHud{position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 60px);left:50%;transform:translateX(-50%);display:none;gap:8px;pointer-events:none}
+#raceHud.on{display:flex}
+#raceHud div{background:#20263a;color:#fff;border-radius:14px;padding:4px 14px;font-weight:800;font-size:22px;box-shadow:0 4px 0 rgba(0,0,0,.2)}
+#raceHud b{color:var(--yel)}
+#toast{position:fixed;left:50%;top:28%;transform:translate(-50%,-50%) scale(.4);opacity:0;pointer-events:none;text-align:center;transition:opacity .2s,transform .3s cubic-bezier(.3,1.6,.5,1);width:min(92vw,640px)}
+#toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#toast b{display:block;font-size:clamp(40px,9vw,76px);line-height:1;color:#fff;font-weight:800;-webkit-text-stroke:3px #20263a;paint-order:stroke fill;text-shadow:0 6px 0 rgba(0,0,0,.2)}
+#toast span{display:inline-block;margin-top:10px;background:#fff;border-radius:14px;padding:4px 14px;font-weight:700;font-size:clamp(16px,3.4vw,22px)}
+#toast.count b{font-size:clamp(90px,22vw,170px);color:var(--yel)}
+#toast.gold b{color:var(--yel)}
+.pop{position:fixed;transform:translate(-50%,-50%);font-weight:800;font-size:26px;color:#fff;-webkit-text-stroke:2px #20263a;paint-order:stroke fill;pointer-events:none;animation:pop 1.1s ease-out forwards;white-space:nowrap}
+.pop.big{font-size:34px;color:var(--yel)}.pop.honk{color:#fff}
+@keyframes pop{0%{transform:translate(-50%,-50%) scale(.3)}20%{transform:translate(-50%,-80%) scale(1.15)}100%{transform:translate(-50%,-220%) scale(1);opacity:0}}
+
+/* Garage menu */
+#menu{position:fixed;inset:0;display:none;flex-direction:column;justify-content:space-between;pointer-events:none}
+#menu.on{display:flex}
+#menu header{padding:max(14px,env(safe-area-inset-top)) 16px 0;text-align:center}
+#menu h1{margin:0;font-size:clamp(38px,10vw,92px);line-height:.95;font-weight:800;color:#fff;-webkit-text-stroke:4px var(--red);paint-order:stroke fill;text-shadow:0 8px 0 rgba(158,18,22,.35);letter-spacing:.5px}
+#menu h1 em{font-style:normal;color:var(--yel)}
+#menu .tag{display:inline-block;margin-top:6px;background:#fff;border-radius:999px;padding:2px 14px;font-weight:700;font-size:clamp(15px,3.2vw,19px)}
+#sheet{pointer-events:auto;background:#fff;border-radius:28px 28px 0 0;padding:14px 16px max(16px,env(safe-area-inset-bottom));box-shadow:0 -6px 0 rgba(0,0,0,.08);
+  display:grid;gap:10px;justify-items:center;max-width:680px;width:100%;margin:0 auto}
+.picker{display:flex;align-items:center;gap:12px;width:100%;justify-content:space-between}
+.arrow{width:64px;height:64px;border-radius:50%;background:var(--sky);color:#fff;display:grid;place-items:center;box-shadow:0 5px 0 #1f6fb3;flex:none}
+.arrow svg{width:30px;height:30px}
+.arrow:active{transform:translateY(4px);box-shadow:0 1px 0 #1f6fb3}
+#carName{font-size:clamp(24px,6vw,40px);font-weight:800;line-height:1;text-align:center;white-space:nowrap}
+#paints,#drivers{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.sw{width:38px;height:38px;border-radius:50%;box-shadow:inset 0 -4px 0 rgba(0,0,0,.18);border:3px solid #fff;outline:2px solid #ddd}
+.sw.orig{box-shadow:inset 0 -4px 0 rgba(0,0,0,.18),inset 0 0 0 9px rgba(255,255,255,.0)}.sw.orig::after{content:'';display:block;width:10px;height:10px;margin:auto;border-radius:50%;background:#fff}
+.sw.sel{outline:4px solid var(--ink);transform:scale(1.12)}
+.drv{width:58px;height:58px;border-radius:18px;background:#eef6ff;padding:3px}
+.drv.sel{background:var(--yel);box-shadow:0 4px 0 #b88a00}
+.drv svg{width:100%;height:100%}
+#go{background:#22b14c;color:#fff;font-weight:800;font-size:clamp(28px,6vw,38px);border-radius:999px;padding:6px 46px 10px;box-shadow:0 7px 0 #137a31;margin-top:4px;line-height:1.1}
+#go:active{transform:translateY(5px);box-shadow:0 2px 0 #137a31}
+#gear2{position:fixed;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));pointer-events:auto}
+#trophies{font-size:15px;color:#5a6075;font-weight:600}
+
+/* Grown-ups panel */
+#grown{position:fixed;inset:0;background:rgba(20,26,40,.5);display:none;place-items:center;padding:16px;z-index:20}
+#grown.on{display:grid}
+#grown .card{background:#fffaf0;border-radius:26px;width:min(560px,100%);max-height:100%;overflow:auto;padding:22px 22px 18px;touch-action:pan-y}
+#grown h2{margin:0 0 4px;font-size:34px;line-height:1.1}
+#grown h3{margin:14px 0 6px;font-size:19px}
+#grown .row{display:flex;flex-wrap:wrap;gap:8px}
+#grown .row button{background:#efe3d2;border-radius:16px;padding:8px 16px;font-size:18px;font-weight:600;min-height:44px}
+#grown .row button.sel{background:var(--red);color:#fff}
+#grown .info{margin:0;color:#5a6075;font-size:16px}
+#grownClose{margin-top:18px;width:100%;background:var(--ink);color:#fff;border-radius:16px;padding:10px;font-size:22px;font-weight:800}
+
+/* Rest screen */
+#rest{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:space-between;text-align:center;color:#fff;z-index:15;
+  background:linear-gradient(#0b1440,#1c2f6b 70%,#2a4a3a 70%,#24402f);padding:max(40px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom))}
+#rest.on{display:flex}
+#rest h2{margin:0;font-size:clamp(46px,10vw,84px);line-height:1;-webkit-text-stroke:3px #0a62ff;paint-order:stroke fill}
+#rest p{margin:10px auto 0;font-size:clamp(20px,4.4vw,28px);font-weight:700;max-width:22em}
+#restUntil{opacity:.85;font-weight:600!important;font-size:20px!important}
+#rest svg{width:min(80vw,420px);max-height:34vh;flex:0 1 auto;min-height:0}
+#restHold{background:rgba(255,255,255,.18);color:#fff;border-radius:999px;padding:12px 28px;font-size:22px;font-weight:700;position:relative}
+#rest .stars i{position:absolute;width:3px;height:3px;background:#fff;border-radius:50%;opacity:.7}
+
+/* Race result */
+#result{position:fixed;inset:0;display:none;place-items:center;pointer-events:none;z-index:12}
+#result.on{display:grid}
+#result .card{background:#fff;border-radius:30px;padding:18px 34px 24px;text-align:center;box-shadow:0 10px 0 rgba(0,0,0,.15);animation:rise .5s cubic-bezier(.3,1.6,.5,1)}
+@keyframes rise{from{transform:scale(.3)}}
+#result svg{width:140px;height:140px}
+#resPlace{font-size:64px;font-weight:800;line-height:1;color:var(--red)}
+#resTitle{font-size:30px;font-weight:800}
+#result.p2 .cup{fill:#c9d1dc}#result.p3 .cup,#result.p4 .cup{fill:#e09a5a}
+
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:#47a8f5;color:#fff;font-size:34px;font-weight:800;z-index:30}
+body.xmas #menu h1{-webkit-text-stroke-color:#1f8a4c}
+@media (max-width:560px){#raceHud{left:max(10px,env(safe-area-inset-left));transform:none;top:calc(max(10px,env(safe-area-inset-top)) + 96px)}#menu header{padding-right:64px;padding-left:64px}}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition-duration:.01s!important}}
+@media (max-height:520px){#sheet{grid-template-columns:1fr 1fr;align-items:center;max-width:900px;border-radius:24px 24px 0 0;padding-top:10px}#menu h1{font-size:46px}.drv{width:48px;height:48px}.sw{width:32px;height:32px}#go{grid-column:1/-1}#carName{font-size:26px}.arrow{width:52px;height:52px}}
+</style>
+</head>
+<body>
+<div id="loading">Building the island…</div>
+<canvas id="c"></canvas>
+<div id="touch"></div>
+<div id="joy"><div id="knob"></div></div>
+<div id="pops"></div>
+
+<div id="hud">
+  <div class="pill" id="stars"><svg viewBox="0 0 24 24"><path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 21l1.6-7L2 9.2l7.1-.6z" fill="#ffcc1a" stroke="#d48a00" stroke-width="1.5" stroke-linejoin="round"/></svg><span id="starN">0</span></div>
+  <div class="pill" id="gold"><svg viewBox="0 0 24 24"><path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 21l1.6-7L2 9.2l7.1-.6z" fill="#ffb300" stroke="#8a5a00" stroke-width="1.5" stroke-linejoin="round"/></svg><span id="goldN">0/8</span></div>
+  <div id="mapWrap"><canvas id="map" width="220" height="220"></canvas></div>
+  <div class="side">
+    <button class="round" id="carBtn" aria-label="Change car"><svg viewBox="0 0 32 32"><path d="M5 19l3-7h16l3 7v5H5z" fill="#e8262b"/><path d="M10 13h12l2 5H8z" fill="#bfe6ff"/><circle cx="10" cy="24" r="3.4" fill="#20263a"/><circle cx="22" cy="24" r="3.4" fill="#20263a"/></svg></button>
+    <button class="round" id="gear" aria-label="Grown-up settings: press and hold"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7zm8.9 5l-2-.4a7 7 0 01-.7 1.6l1.2 1.7-1.8 1.8-1.7-1.2a7 7 0 01-1.6.7l-.4 2h-2.6l-.4-2a7 7 0 01-1.6-.7l-1.7 1.2-1.8-1.8 1.2-1.7a7 7 0 01-.7-1.6l-2-.4v-2.6l2-.4a7 7 0 01.7-1.6L5.4 6.4l1.8-1.8 1.7 1.2a7 7 0 011.6-.7l.4-2h2.6l.4 2a7 7 0 011.6.7l1.7-1.2 1.8 1.8-1.2 1.7a7 7 0 01.7 1.6l2 .4z" fill="#8a93a8"/></svg></button>
+  </div>
+  <div id="power"><span id="powerBar"></span></div>
+  <div id="raceHud"><div>Lap <b id="lapN">1</b>/2</div><div><b id="posN">1st</b></div></div>
+  <button id="btnHonk" aria-label="Honk"><svg viewBox="0 0 32 32"><path d="M4 12h6l10-6v20l-10-6H4z" fill="#20263a"/><path d="M24 10c2 2 2 10 0 12M27 7c4 4 4 14 0 18" stroke="#20263a" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg></button>
+  <button id="btnHop" aria-label="Jump"><span><svg viewBox="0 0 24 24"><path d="M12 3l8 9h-5v8H9v-8H4z" fill="#fff"/></svg><br>Jump</span></button>
+</div>
+
+<div id="toast"></div>
+
+<div id="menu">
+  <header>
+    <h1>Vroom <em>Island</em></h1>
+    <div class="tag">Drive anywhere. Jump everything.</div>
+  </header>
+  <button class="round" id="gear2" aria-label="Grown-up settings: press and hold"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7zm8.9 5l-2-.4a7 7 0 01-.7 1.6l1.2 1.7-1.8 1.8-1.7-1.2a7 7 0 01-1.6.7l-.4 2h-2.6l-.4-2a7 7 0 01-1.6-.7l-1.7 1.2-1.8-1.8 1.2-1.7a7 7 0 01-.7-1.6l-2-.4v-2.6l2-.4a7 7 0 01.7-1.6L5.4 6.4l1.8-1.8 1.7 1.2a7 7 0 011.6-.7l.4-2h2.6l.4 2a7 7 0 011.6.7l1.7-1.2 1.8 1.8-1.2 1.7a7 7 0 01.7 1.6l2 .4z" fill="#8a93a8"/></svg></button>
+  <div id="sheet">
+    <div class="picker">
+      <button class="arrow" id="prevCar" aria-label="Previous car"><svg viewBox="0 0 24 24"><path d="M15 4L7 12l8 8" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div id="carName">Race Car</div>
+      <button class="arrow" id="nextCar" aria-label="Next car"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>
+    <div id="paints"></div>
+    <div id="drivers"></div>
+    <button id="go">Let's drive!</button>
+  </div>
+</div>
+
+<div id="grown" role="dialog" aria-label="Grown-up settings"><div class="card"><h2>Grown-ups</h2><div id="grownBody"></div><button id="grownClose">Done</button></div></div>
+
+<div id="rest">
+  <div>
+    <h2>Time to rest!</h2>
+    <p>The <span id="restCar">car</span> is parked in the garage. Great driving! Come back and play after a rest.</p>
+    <p id="restUntil"></p>
+  </div>
+  <svg viewBox="0 0 400 220"><circle cx="330" cy="40" r="26" fill="#fff6c8"/><circle cx="342" cy="32" r="24" fill="#16245a"/>
+    <path d="M40 200V90l120-50 120 50v110z" fill="#e2574c"/><path d="M60 200v-96h200v96z" fill="#fff1d6"/><path d="M80 200v-80h160v80z" fill="#3a3550"/>
+    <path d="M100 172l14-28h88l14 28v14H100z" fill="#e8262b"/><path d="M122 148h76l8 18h-92z" fill="#9fd8ff"/><circle cx="128" cy="188" r="12" fill="#1d1d22"/><circle cx="192" cy="188" r="12" fill="#1d1d22"/>
+    <text x="236" y="110" font-size="28" font-weight="800" fill="#fff" font-family="Baloo 2,system-ui">z</text><text x="256" y="86" font-size="22" font-weight="800" fill="#fff" font-family="Baloo 2,system-ui">z</text>
+    <path d="M0 200h400v20H0z" fill="#4a5568"/></svg>
+  <button id="restHold">Grown-ups: hold here</button>
+</div>
+
+<div id="result"><div class="card">
+  <svg viewBox="0 0 64 64"><path class="cup" d="M18 8h28v10a14 14 0 01-28 0z" fill="#ffcc1a"/><path class="cup" d="M18 12H8c0 9 5 13 11 13M46 12h10c0 9-5 13-11 13" stroke="#ffcc1a" stroke-width="4" fill="none"/><path class="cup" d="M28 31h8v10h-8z" fill="#ffcc1a"/><path class="cup" d="M20 41h24v6H20z" fill="#ffcc1a"/><rect x="16" y="47" width="32" height="9" rx="2" fill="#7a4b2a"/></svg>
+  <div id="resPlace">1st</div><div id="resTitle">You won!</div>
+</div></div>
+
+<script>addEventListener('error',()=>{const l=document.getElementById('loading');if(l)l.textContent="Sorry, this browser can't show the 3D island."})</script>
+<script type="module" src="game.js"></script>
+<!--OFFLINE-->
+</body>
+</html>
