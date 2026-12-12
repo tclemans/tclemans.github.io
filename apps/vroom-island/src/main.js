@@ -1170,12 +1170,12 @@ $('grownClose').onclick = () => {
 };
 let needReload = false;
 const OPTS = [
+  { k: 'jobs', label: 'Car jobs: deliver presents, fires, ice cream, bus (turn off for free driving)', opts: [['On', true], ['Off', false]] },
   { k: 'steer', label: 'Steering', opts: [['Easy buttons (little kids)', 'easy'], ['Point where to go', 'point'], ['Classic stick', 'classic']] },
   { k: 'xmas', label: 'Christmas theme', opts: [['All of December', 'december'], ['Always on', 'always'], ['Off', 'off']], reload: true },
   { k: 'sound', label: 'Sounds', opts: [['On', true], ['Off', false]] },
   { k: 'music', label: 'Music', opts: [['On', true], ['Off', false]] },
   { k: 'voice', label: 'Talking voice', opts: [['On', true], ['Off', false]] },
-  { k: 'jobs', label: 'Car jobs (fires, ice cream, bus stops)', opts: [['On', true], ['Off', false]] },
   { k: 'sky', label: 'Time of day', opts: [['Day and night', 'cycle'], ['Always day', 'day'], ['Always night', 'night']] },
   { k: 'gfx', label: 'Graphics', opts: [['Automatic', 'auto'], ['Best', 'best'], ['Fast (older phones)', 'fast']], reload: true },
   { k: 'reset', label: 'Progress', opts: [['Clear stars and golden stars', 1]], act: true },
@@ -1604,6 +1604,67 @@ const arrow = (() => {
   const g = new THREE.ExtrudeGeometry(s, { depth: 0.25, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.center();
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffd21a })); m.rotation.order = 'YXZ'; m.rotation.x = 0.6; m.scale.setScalar(0.95); m.visible = false; scene.add(m); return m;
 })();
+// breadcrumb trail of glowing dots along the roads to the job, so little kids can follow it
+const ROADNET = (() => {
+  const L = WD.LINES, segs = [], key = (x, z) => x + ',' + z, adj = new Map();
+  const link = (a, b) => { segs.push([a, b]); for (const [p, q] of [[a, b], [b, a]]) { const k = key(...p); if (!adj.has(k)) adj.set(k, { p, n: [] }); adj.get(k).n.push(q); } };
+  for (const l of L) for (let i = 0; i < L.length - 1; i++) { link([L[i], l], [L[i + 1], l]); link([l, L[i]], [l, L[i + 1]]); }
+  link([0, 0], [120, 0]); link([120, 0], [240, 0]); link([0, 0], [0, 120]); link([0, 120], [0, 240]);
+  return { segs, adj, key };
+})();
+function projRoad(x, z) {
+  let best = null, bd = 1e18;
+  for (const [a, b] of ROADNET.segs) {
+    const dx = b[0] - a[0], dz = b[1] - a[1], t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz), 0, 1);
+    const qx = a[0] + dx * t, qz = a[1] + dz * t, d = (qx - x) ** 2 + (qz - z) ** 2;
+    if (d < bd) { bd = d; best = { q: [qx, qz], a, b, d: Math.sqrt(d) }; }
+  }
+  return best;
+}
+function roadPath(x0, z0, x1, z1) {
+  const A = projRoad(x0, z0), B = projRoad(x1, z1), pts = [[x0, z0]];
+  const direct = Math.hypot(x1 - x0, z1 - z0);
+  if (A.d + B.d > direct * 0.9 || (A.a === B.a && A.b === B.b)) { if (A.d < direct * 0.5 && A.a === B.a) pts.push(A.q, B.q); pts.push([x1, z1]); return pts; }
+  // Dijkstra over intersections, starting from both ends of the car's road piece
+  const { adj, key } = ROADNET, dist = new Map(), prev = new Map(), open = [];
+  const d0 = (p) => Math.hypot(p[0] - A.q[0], p[1] - A.q[1]);
+  for (const p of [A.a, A.b]) { dist.set(key(...p), d0(p)); open.push(p); }
+  const goal = new Set([key(...B.a), key(...B.b)]);
+  while (open.length) {
+    open.sort((p, q) => dist.get(key(...p)) - dist.get(key(...q)));
+    const p = open.shift(), kp = key(...p), dp = dist.get(kp);
+    for (const q of adj.get(kp).n) { const kq = key(...q), nd = dp + Math.hypot(q[0] - p[0], q[1] - p[1]); if (nd < (dist.get(kq) ?? 1e18)) { dist.set(kq, nd); prev.set(kq, p); open.push(q); } }
+  }
+  let end = null, ed = 1e18;
+  for (const p of [B.a, B.b]) { const d = (dist.get(key(...p)) ?? 1e18) + Math.hypot(p[0] - B.q[0], p[1] - B.q[1]); if (d < ed) { ed = d; end = p; } }
+  const chain = []; for (let p = end; p; p = prev.get(key(...p))) chain.unshift(p);
+  pts.push(A.q, ...chain, B.q, [x1, z1]); return pts;
+}
+const TRAIL_N = 40, TRAIL_GAP = 4.5;
+const trail = (() => {
+  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x3ff2ff).multiplyScalar(2.4) }); glowMark(mat, '1.8');
+  const m = new THREE.InstancedMesh(new THREE.SphereGeometry(0.6, 14, 10), mat, TRAIL_N); m.frustumCulled = false; m.count = 0; scene.add(m); return { m, pts: null, t: 0 };
+})();
+const _tm = new THREE.Matrix4(), _tv = new THREE.Vector3(), _tq = new THREE.Quaternion(), _ts = new THREE.Vector3();
+function updateTrail(tg) {
+  if (!tg) { trail.m.count = 0; trail.pts = null; return; }
+  const now = performance.now(), moved = !trail.pts || Math.hypot(trail.tg[0] - tg[0], trail.tg[1] - tg[1]) > 2;
+  if (moved || now > trail.t) { trail.t = now + 300; trail.tg = [tg[0], tg[1]]; trail.pts = roadPath(P.x, P.z, tg[0], tg[1]); }
+  const pts = trail.pts; let n = 0, carry = 5; // first dot a little ahead of the car
+  for (let i = 0; i < pts.length - 1 && n < TRAIL_N; i++) {
+    const a = pts[i], b = pts[i + 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let s = carry;
+    for (; s < len && n < TRAIL_N; s += TRAIL_GAP) {
+      const x = a[0] + (b[0] - a[0]) * s / len, z = a[1] + (b[1] - a[1]) * s / len;
+      if (Math.hypot(x - tg[0], z - tg[1]) < 6) { s = len; break; }
+      const wave = 1 + 0.45 * Math.max(0, Math.sin(T * 7 - n * 0.55)), fade = clamp(n / 3, 0.45, 1);
+      _ts.setScalar(wave * fade); _tv.set(x, WD.groundAt(x, z) + 0.75 + Math.sin(T * 4 + n) * 0.08, z);
+      trail.m.setMatrixAt(n++, _tm.compose(_tv, _tq, _ts));
+    }
+    carry = s - len;
+  }
+  trail.m.count = n; trail.m.instanceMatrix.needsUpdate = true;
+}
 const _af = frame;
 function frame2(now) { // wrap to place the arrow before rendering
   let tg = null;
@@ -1611,6 +1672,7 @@ function frame2(now) { // wrap to place the arrow before rendering
   else if (state === 'play' && J.kind && ST.jobs && R.st === 'idle' && Math.hypot(J.target.x - P.x, J.target.z - P.z) > 14 && !(J.target.live && robber.gone > 0)) tg = [J.target.x, J.target.z];
   if (tg) { arrow.visible = true; arrow.position.set(P.x, P.y + 3.6 * P.scale + Math.sin(T * 4) * 0.15, P.z); arrow.rotation.y = Math.atan2(tg[0] - P.x, tg[1] - P.z) + Math.PI; }
   else arrow.visible = false;
+  updateTrail(R.st !== 'run' && tg ? tg : null);
   car.blob.position.y = WD.groundAt(P.x, P.z) - P.y + 0.04; car.blob.material.opacity = clamp(1 - (P.y - WD.groundAt(P.x, P.z)) / 8, 0.2, 1);
 }
 
@@ -1622,4 +1684,4 @@ $('loading').remove();
 booted = true; attachHeadlights(); skyUpdate(0); bakeEnv();
 if (!checkRest()) showMenu();
 requestAnimationFrame(frame);
-window.__game = { info: () => JSON.stringify({ ...renderer.info.render, q: Q.level, fx: FX }), fx: (ao, bl) => { if (aoPass) aoPass.enabled = ao; if (bloomPass) bloomPass.enabled = bl; }, bloomPass: () => bloomPass, P, ST, R, startRace, state: () => state, golden, setPlayer: (x, z, yaw) => { Object.assign(P, { x, z, yaw, y: WD.groundAt(x, z), speed: 0 }); camYaw = yaw; }, IN, hop, unstick, stuck: () => stuckT, arrow: () => arrow.visible + " " + arrow.position.y.toFixed(1) + " P " + P.y.toFixed(1) + " st " + state, J: () => J, newJob: () => newJob(), setCar: (id) => { ST.car = id; setPlayerCar(); }, orbit: (a, r, h, ly = 0.6) => { ORB = { a, r, h, ly }; } };
+window.__game = { info: () => JSON.stringify({ ...renderer.info.render, q: Q.level, fx: FX }), fx: (ao, bl) => { if (aoPass) aoPass.enabled = ao; if (bloomPass) bloomPass.enabled = bl; }, bloomPass: () => bloomPass, P, ST, R, startRace, state: () => state, golden, setPlayer: (x, z, yaw) => { Object.assign(P, { x, z, yaw, y: WD.groundAt(x, z), speed: 0 }); camYaw = yaw; }, IN, hop, unstick, stuck: () => stuckT, roadPath, trailPts: () => trail.pts, arrow: () => arrow.visible + " " + arrow.position.y.toFixed(1) + " P " + P.y.toFixed(1) + " st " + state, J: () => J, newJob: () => newJob(), setCar: (id) => { ST.car = id; setPlayerCar(); }, orbit: (a, r, h, ly = 0.6) => { ORB = { a, r, h, ly }; } };
