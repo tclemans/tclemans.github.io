@@ -574,25 +574,28 @@ const T={
 };
 const HELLO_LINES=[`Hi! I'm Pip! Let's play with words!`,'Pick a game and we can spell together!','Tee hee! That tickles!','I love letters! Do you?','Ho ho ho! Merry Christmas!',`You're my best spelling buddy!`];
 const COUNTS=[3,5,8,10];
-/* every line Pip can say, for the script that records the clips */
+/* every line Pip can say, for the script that records the clips: [line, pack]
+   word lines go in their level's pack (voice/l0.mp3 to l4.mp3), the rest in voice/common.mp3 */
 function allLines(){
-  const out=new Set(),add=t=>out.add(t);
+  const out=new Map();let pk='common';const add=t=>{if(!out.has(t))out.set(t,pk)};
   Object.values(T).forEach(v=>typeof v==='string'&&add(v));
   PRAISE.forEach(add);HELLO_LINES.forEach(add);
   ABC.split('').forEach(c=>[L(c),T.find(c),T.thats(c),T.findL(c),T.hmm(c),T.lookFor(c),T.isRight(c),T.tryL(c)].forEach(add));
-  POOLS[0].forEach(w=>{add(T.isFor(w));add(w.word)});
-  POOLS.slice(1).forEach(p=>p.forEach(w=>{add(w.word);add(T.thatsA(w.word));add(T.yes(w.word));if(w.riddle)add(w.riddle)}));
-  POOLS[1].forEach(w=>add(T.startsWith(w.word)));
   COUNTS.forEach(n=>{add(T.did('found',n,'letters'));add(T.did('spelled',n,'words'))});
+  pk='l0';POOLS[0].forEach(w=>{add(T.isFor(w));add(w.word)});
+  pk='l1';POOLS[1].forEach(w=>{add(w.word);add(T.startsWith(w.word));add(T.thatsA(w.word));add(T.yes(w.word))});
+  [2,3,4].forEach(i=>{pk='l'+i;POOLS[i].forEach(w=>{add(w.word);add(T.thatsA(w.word));add(T.yes(w.word));add(w.riddle)})});
   return[...out];
 }
 /* same 32-bit FNV-1a as voice/make_voice.py */
 const key=t=>{let h=0x811c9dc5;for(const ch of t){h^=ch.codePointAt(0);h=Math.imul(h,0x01000193)>>>0}return h.toString(16).padStart(8,'0')};
+/* clips.json: {key: [pack, byte offset, byte length]}; each pack is the clips' MP3 frames back to back */
 let CLIPS=null;
-fetch('voice/clips.json').then(r=>r.ok?r.json():null).then(j=>{if(j)CLIPS=new Set(j)}).catch(()=>{});
-const bufs=new Map();
-function clip(t){const k=key(t);if(!bufs.has(k))bufs.set(k,fetch(`voice/${k}.mp3`).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()})
-  .then(b=>new Promise((ok,no)=>ctx().decodeAudioData(b,ok,no))).catch(e=>{bufs.delete(k);throw e}));return bufs.get(k)}
+fetch('voice/clips.json').then(r=>r.ok?r.json():null).then(j=>{if(j){CLIPS=new Map(Object.entries(j));pack('common')}}).catch(()=>{});
+const packs=new Map(),bufs=new Map();
+function pack(n){if(!packs.has(n))packs.set(n,fetch(`voice/${n}.mp3`).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).catch(e=>{packs.delete(n);throw e}));return packs.get(n)}
+function clip(t){const k=key(t);if(!bufs.has(k)){const[n,o,l]=CLIPS.get(k);
+  bufs.set(k,pack(n).then(b=>new Promise((ok,no)=>ctx().decodeAudioData(b.slice(o,o+l),ok,no))).catch(e=>{bufs.delete(k);throw e}))}return bufs.get(k)}
 const usePip=parts=>S.settings.voice==='pip'&&CLIPS&&ctx()&&parts.every(t=>CLIPS.has(key(t)));
 function preload(parts){if(S.settings.voice==='pip'&&CLIPS&&ctx())parts.forEach(t=>{if(CLIPS.has(key(t)))clip(t).catch(()=>{})})}
 let voice=null;
@@ -686,6 +689,7 @@ function pickWords(lv){
   return list;
 }
 function startRound(lv){
+  if(CLIPS)pack('l'+lv).catch(()=>{});
   R={lv,list:pickWords(lv),i:0,got:[],busy:false};
   show('play');nextWord();
 }
