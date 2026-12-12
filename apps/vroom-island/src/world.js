@@ -208,6 +208,10 @@ function windowsOnBox(cx, cz, w, d, y0, h, floors, cols, ry, col = 0x9fdcff) {
       const g1 = at(new THREE.BoxGeometry(ww, fh * 0.5, 0.12), ox, y, s * (d / 2 + 0.03));
       const g2 = at(new THREE.BoxGeometry(0.12, fh * 0.5, wd), s * (w / 2 + 0.03), y, oz);
       WIN.add(at(g1, cx, 0, cz, ry), col); WIN.add(at(g2, cx, 0, cz, ry), col);
+      W.add(at(at(new THREE.BoxGeometry(ww + 0.3, fh * 0.5 + 0.3, 0.08), ox, y, s * (d / 2 + 0.01)), cx, 0, cz, ry), 0xeeeeee);
+      W.add(at(at(new THREE.BoxGeometry(0.08, fh * 0.5 + 0.3, wd + 0.3), s * (w / 2 + 0.01), y, oz), cx, 0, cz, ry), 0xeeeeee);
+      W.add(at(at(new THREE.BoxGeometry(ww + 0.4, 0.12, 0.3), ox, y - fh * 0.25 - 0.18, s * (d / 2 + 0.1)), cx, 0, cz, ry), 0xdddddd);
+      W.add(at(at(new THREE.BoxGeometry(0.3, 0.12, wd + 0.4), s * (w / 2 + 0.1), y - fh * 0.25 - 0.18, oz), cx, 0, cz, ry), 0xdddddd);
     }
   }
 }
@@ -227,24 +231,61 @@ function gableRoof(cx, cz, w, d, y, rh, col, ry) {
   }
 }
 function house(cx, cz, w, d, ry = 0) {
-  const h = sr(4.5, 6.5), wall = spick(WALL), roof = spick(ROOF);
-  W.box(w, h, d, wall, cx, h / 2, cz, ry);
-  gableRoof(cx, cz, w, d, h, sr(2.6, 3.6), roof, ry);
-  // door + windows facing +z local
+  const h = sr(4.5, 6.5), wall = spick(WALL), roof = spick(ROOF), rh = sr(2.6, 3.6);
   const c = Math.cos(ry), s = Math.sin(ry), fx = (lx, lz) => [cx + lx * c + lz * s, cz - lx * s + lz * c];
-  let p = fx(0, d / 2 + 0.05); W.box(1.6, 2.6, 0.2, spick([0x8a4b2a, 0x2a6f97, 0xc0392b]), p[0], 1.3, p[1], ry);
-  for (const ox of [-w / 3, w / 3]) { p = fx(ox, d / 2 + 0.05); WIN.box(1.5, 1.4, 0.2, 0x9fdcff, p[0], h * 0.6, p[1], ry); W.box(1.9, 0.25, 0.3, 0xffffff, p[0], h * 0.6 - 0.8, p[1], ry); W.box(1.8, 0.16, 0.24, 0xffffff, p[0], h * 0.6 + 0.78, p[1], ry); }
-  for (const sx of [-1, 1]) { p = fx(sx * (w / 2 + 0.05), 0); WIN.box(0.2, 1.3, 1.4, 0x9fdcff, p[0], h * 0.6, p[1], ry); }
-  p = fx(0, d / 2 + 0.9); W.box(2.4, 0.3, 1.4, 0xd9d4cc, p[0], 0.15, p[1], ry);
+  const L = (bw, bh, bd, col, lx, y, lz, B = W) => { const p = fx(lx, lz); B.box(bw, bh, bd, col, p[0], y, p[1], ry); };
+  const TRIM = 0xffffff, SH = spick([0x2a6f97, 0x3b7d4f, 0x7a3b3b, 0x4a4e69]);
+  W.box(w, h, d, wall, cx, h / 2, cz, ry);
+  L(w + 0.24, 0.55, d + 0.24, 0x8f8a82, 0, 0.27, 0);                       // stone plinth
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) L(0.24, h, 0.24, TRIM, sx * w / 2, h / 2, sz * d / 2); // corner boards
+  L(w + 0.1, 0.2, d + 0.1, TRIM, 0, h - 0.1, 0);                          // frieze under the eaves
+  gableRoof(cx, cz, w, d, h, rh, roof, ry);
+  for (const sx of [-1, 1]) { L(0.22, 0.2, d + 1.3, 0xe4e6ea, sx * (w / 2 + 0.66), h - 0.02, 0); L(0.12, h, 0.12, 0xe4e6ea, sx * (w / 2 + 0.66), h / 2, d / 2 + 0.6); } // gutters, downpipes
+  // windows with frames, cross bars, sills and shutters (front, back and sides)
+  const win = (lx, lz, y, ww, wh, side) => {
+    const n = side ? [1, 0] : [0, 1], o = 0.08;
+    const P = (dx, dz) => [lx + (side ? dz : dx), lz + (side ? dx : dz)];
+    const bw = side ? 0.12 : ww, bd = side ? ww : 0.12;
+    { const [x, z] = P(0, 0); const p = fx(x, z); WIN.box(side ? 0.14 : ww, wh, side ? ww : 0.14, 0x9fdcff, p[0], y, p[1], ry); }
+    for (const [dx, dy, fw, fh] of [[0, wh / 2, ww + 0.24, 0.14], [0, -wh / 2, ww + 0.24, 0.14], [-ww / 2, 0, 0.14, wh + 0.2], [ww / 2, 0, 0.14, wh + 0.2], [0, 0, 0.07, wh], [0, 0, ww, 0.07]]) {
+      const [x, z] = P(dx, 0); L(side ? 0.16 : fw, fh, side ? fw : 0.16, TRIM, x + n[0] * o * Math.sign(lx || 1), y + dy, z + n[1] * o * Math.sign(lz || 1));
+    }
+    { const [x, z] = P(0, 0); L(side ? 0.36 : ww + 0.45, 0.12, side ? ww + 0.45 : 0.36, TRIM, x + n[0] * 0.14 * Math.sign(lx || 1), y - wh / 2 - 0.12, z + n[1] * 0.14 * Math.sign(lz || 1)); }
+    if (!side) for (const sxx of [-1, 1]) { const [x, z] = P(sxx * (ww / 2 + 0.38), 0); L(0.55, wh + 0.1, 0.08, SH, x, y, z + 0.06 * Math.sign(lz)); for (let k = 0; k < 4; k++) L(0.5, 0.04, 0.1, 0x1c1f26, x, y - wh / 2 + 0.2 + k * (wh - 0.3) / 3, z + 0.08 * Math.sign(lz)); }
+    if (!side && !XMAS) { const [x, z] = P(0, 0); L(ww, 0.28, 0.32, 0x8a5a3a, x, y - wh / 2 - 0.35, z + 0.25 * Math.sign(lz)); for (let k = 0; k < 5; k++) { const q = fx(x - ww / 2 + 0.15 + k * (ww - 0.3) / 4, z + 0.3 * Math.sign(lz)); W.sph(0.13, spick([0xff6b8b, 0xffd21a, 0xff8c42, 0xc77dff]), q[0], y - wh / 2 - 0.12, q[1], 1, 1, 1, 0); } }
+  };
+  const wy = h * 0.58;
+  for (const ox of [-w / 3, w / 3]) { win(ox, d / 2 + 0.03, wy, 1.4, 1.5, false); win(ox, -d / 2 - 0.03, wy, 1.4, 1.5, false); }
+  for (const sx of [-1, 1]) win(sx * (w / 2 + 0.03), 0, wy, 1.3, 1.4, true);
+  // front door with panels, knob, little porch roof on posts and steps
+  const doorCol = spick([0x8a4b2a, 0x2a6f97, 0xc0392b, 0x2f6b4f]);
+  L(1.8, 2.85, 0.16, TRIM, 0, 1.43, d / 2 + 0.04); L(1.5, 2.6, 0.2, doorCol, 0, 1.3 + 0.25, d / 2 + 0.06);
+  for (const [dx, dy] of [[-0.35, 2.2], [0.35, 2.2], [-0.35, 1.1], [0.35, 1.1]]) L(0.5, 0.75, 0.05, doorCol, dx, dy, d / 2 + 0.18);
+  L(0.08, 0.08, 0.12, 0xd4af37, 0.55, 1.5, d / 2 + 0.22);
+  const ph = 3.35;
+  for (const sx of [-1, 1]) L(0.18, ph, 0.18, TRIM, sx * 1.25, ph / 2, d / 2 + 1.55);
+  { const s2 = new THREE.Shape(); s2.moveTo(-1.6, 0); s2.lineTo(0, 0.7); s2.lineTo(1.6, 0); s2.closePath(); const g = new THREE.ExtrudeGeometry(s2, { depth: 1.9, bevelEnabled: false }); g.translate(0, 0, -0.1); const p = fx(0, d / 2); W.add(at(g, p[0], ph, p[1], ry), XMAS ? 0xf4f8ff : roof); L(3.3, 0.16, 1.95, TRIM, 0, ph - 0.05, d / 2 + 0.85); }
+  L(2.8, 0.25, 1.9, 0xb9b3a8, 0, 0.12, d / 2 + 1.0); L(2.2, 0.25, 0.6, 0xb9b3a8, 0, 0.12, d / 2 + 2.2); L(2.2, 0.12, 0.6, 0xb9b3a8, 0, 0.06, d / 2 + 2.75);
+  for (let k = 0; k < 4; k++) L(1.0, 0.06, 0.7, 0xc9c3b8, 0, 0.04, d / 2 + 3.4 + k * 0.85); // stepping stones
+  // shrubs and a mailbox
+  for (const sx of [-1, 1]) { const q = fx(sx * (w / 2 - 0.9), d / 2 + 0.9); clump(0.75, XMAS ? 0x4f9a5e : 0x3f9e45, q[0], 0.55, q[1], 0, 1.3, sx * 13 + cx); }
+  { const q = fx(w / 2 - 0.3, d / 2 + 6.2); W.cyl(0.06, 0.06, 1.1, 0x5b4636, q[0], 0.55, q[1], 6); L(0.35, 0.3, 0.55, 0x3b5ba5, w / 2 - 0.3, 1.2, d / 2 + 6.2); L(0.05, 0.22, 0.05, 0xe03131, w / 2 - 0.1, 1.35, d / 2 + 6.1); }
   { const o = fx(0, d / 2 + 6); const dp = fx(0, d / 2 + 1); spots.houses.push({ x: cx, z: cz, top: h + 2.5, door: dp, out: o }); }
-  p = fx(w / 2 - 1.2, -d / 4); W.box(0.9, 2.5, 0.9, 0xb5651d, p[0], h + 1.6, p[1], ry);  // chimney
+  L(0.9, 2.5, 0.9, 0xa0522d, w / 2 - 1.2, h + 1.6, -d / 4); L(1.1, 0.2, 1.1, 0x6e6e6e, w / 2 - 1.2, h + 2.9, -d / 4);  // brick chimney with a cap
   box(cx - (Math.abs(c) * w + Math.abs(s) * d) / 2, cx + (Math.abs(c) * w + Math.abs(s) * d) / 2, cz - (Math.abs(s) * w + Math.abs(c) * d) / 2, cz + (Math.abs(s) * w + Math.abs(c) * d) / 2, h + 2);
 }
 function tower(cx, cz, w, d) {
   const floors = 3 + Math.floor(sr(0, 6)), h = floors * 3.6, col = spick([0xf6c667, 0x8ecae6, 0xffafcc, 0xb8e0d2, 0xffd6a5, 0xcdb4db, 0xa0c4ff]);
   W.box(w, h, d, col, cx, h / 2, cz);
   W.box(w + 0.6, 0.6, d + 0.6, 0xffffff, cx, h + 0.3, cz);
+  W.box(w + 0.3, 1.0, d + 0.3, 0x8f8a82, cx, 0.5, cz); // base
+  for (let f = 1; f < floors; f++) W.box(w + 0.3, 0.2, d + 0.3, 0xf2efe8, cx, f * 3.6, cz); // floor ledges
   windowsOnBox(cx, cz, w, d, 0.4, h - 0.4, floors, Math.max(2, Math.round(w / 4)), 0);
+  // entrance canopy and glass doors on the +z side, rooftop units and railing
+  W.box(4.2, 0.25, 2.2, 0x3d4b5c, cx, 3.0, cz + d / 2 + 1.0); for (const sx of [-1, 1]) W.box(0.15, 3.0, 0.15, 0x3d4b5c, cx + sx * 1.9, 1.5, cz + d / 2 + 2.0);
+  WIN.box(2.6, 2.4, 0.15, 0x9fdcff, cx, 1.25, cz + d / 2 + 0.06); W.box(0.1, 2.4, 0.2, 0x3d4b5c, cx, 1.25, cz + d / 2 + 0.1);
+  for (let k = 0; k < 2 + (w > 14 ? 1 : 0); k++) { const ux = cx - w / 3 + k * w / 3, uz = cz + (k % 2 ? 1 : -1) * d / 5; W.box(1.6, 1.0, 1.2, 0xc9ccd1, ux, h + 1.1, uz); W.cyl(0.4, 0.4, 0.05, 0x6b7078, ux, h + 1.62, uz, 12); }
+  for (const sx of [-1, 1]) { W.box(0.06, 0.06, d + 0.4, 0x9aa3ad, cx + sx * (w / 2 + 0.1), h + 1.6, cz); W.box(w + 0.4, 0.06, 0.06, 0x9aa3ad, cx, h + 1.6, cz + sx * (d / 2 + 0.1)); }
   if (sr() < 0.5) { W.cyl(1.4, 1.4, 2.2, 0xd9d9d9, cx + w / 4, h + 1.6, cz - d / 4, 10); W.add(at(new THREE.ConeGeometry(1.6, 1.2, 10), cx + w / 4, h + 3.3, cz - d / 4), 0xe2574c); }
   if (XMAS) { lightString(cx - w / 2, cz + d / 2 + 0.2, cx + w / 2, cz + d / 2 + 0.2, h); lightString(cx - w / 2, cz - d / 2 - 0.2, cx + w / 2, cz - d / 2 - 0.2, h); }
   box(cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2);
@@ -261,6 +302,9 @@ function shop(cx, cz, w, d, ry, signCol) {
     W.add(at(new THREE.BoxGeometry(w / stripes, 0.2, 2.4), p[0], 3.6, p[1], ry, -0.35), i % 2 ? 0xffffff : signCol);
   }
   let p = fx(0, d / 2 + 0.06); WIN.box(w * 0.7, 2.2, 0.15, 0x9fdcff, p[0], 1.6, p[1], ry);
+  for (const k of [-0.5, -0.35 / 2, 0.35 / 2, 0.5]) { const q = fx(k * w * (Math.abs(k) === 0.5 ? 0.98 : 0.7 / 0.35 * 0.5), d / 2 + 0.12); W.box(0.35, h, 0.3, 0xffffff, q[0], h / 2, q[1], ry); }
+  { const q = fx(0, d / 2 + 0.1); W.box(w * 0.72, 0.18, 0.3, 0xffffff, q[0], 2.75, q[1], ry); W.box(w * 0.72, 0.4, 0.25, 0x8f8a82, q[0], 0.2, q[1], ry); }
+  for (const sx of [-1, 1]) { const q = fx(sx * (w * 0.35 + 0.9), d / 2 + 1.0); W.box(0.9, 0.6, 0.9, 0x6b7078, q[0], 0.3, q[1], ry); clump(0.55, XMAS ? 0x4f9a5e : 0x3f9e45, q[0], 0.95, q[1], 0.5, 1.5, sx * 7 + cx); }
   { const o = fx(0, d / 2 + 6); spots.houses.push({ x: cx, z: cz, top: h + 1, door: fx(0, d / 2 + 1), out: o, shop: true }); }
   p = fx(0, d / 2 + 0.2); W.box(w * 0.6, 1.3, 0.3, signCol, p[0], 5.0, p[1], ry);
   box(cx - (Math.abs(c) * w + Math.abs(s) * d) / 2, cx + (Math.abs(c) * w + Math.abs(s) * d) / 2, cz - (Math.abs(s) * w + Math.abs(c) * d) / 2, cz + (Math.abs(s) * w + Math.abs(c) * d) / 2, h + 1);

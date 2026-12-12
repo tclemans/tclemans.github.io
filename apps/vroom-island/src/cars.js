@@ -1,4 +1,5 @@
 import { THREE, Bucket, at, paint, merge, roundedPath, extrudeSide, starShape, SCULPT } from './util.js';
+import { loft } from './loft.js';
 
 export const PAINTS = [0xe8262b, 0xff7a1a, 0xffc419, 0x2fc65a, 0x1fb6ff, 0x3756e8, 0x9b5cf6, 0xff5fa8, 0xf5f5f5, 0x30343c];
 export const DRIVERS = [
@@ -6,6 +7,30 @@ export const DRIVERS = [
   { id: 'bunny', name: 'Bunny' }, { id: 'panda', name: 'Panda' },
 ];
 let LB = null; // the current car's lamp bucket (lit, unshaded)
+
+// ---------- Kit for curved bodies ----------
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q1 = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
+function tube(B, a, b, r, hex, seg = 8) { // a rod from point a to point b
+  _v1.set(...a); _v2.set(...b); const len = _v1.distanceTo(_v2);
+  const g = new THREE.CylinderGeometry(r, r, len, seg); _q1.setFromUnitVectors(_up, _v2.clone().sub(_v1).normalize());
+  g.applyQuaternion(_q1); g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2); B.add(g, hex);
+}
+function ell(B, hex, x, y, z, sx, sy, sz, ry = 0, rx = 0, rz = 0) { B.add(at(new THREE.SphereGeometry(1, 16, 10), x, y, z, ry, rx, rz, sx, sy, sz), hex); }
+function push(B, g) { B.list.push(g); return g; }
+// a seam that follows the body side at station z between heights y0 and y1
+function seam(B, body, z, y0, y1, hex = 0x1c1f26, out = 0.004) {
+  for (let y = y0; y < y1 - 1e-3; y += 0.06) for (const s of [-1, 1]) { const x = body.userData.xAt(z, y + 0.03); if (x > 0.05) B.add(at(new THREE.BoxGeometry(0.012, 0.065, 0.018), s * (x + out), y + 0.03, z), hex); }
+}
+function hseam(B, body, y, z0, z1, hex = 0x1c1f26, out = 0.004) {
+  for (let z = z0; z < z1 - 1e-3; z += 0.08) for (const s of [-1, 1]) { const x = body.userData.xAt(z + 0.04, y); if (x > 0.05) B.add(at(new THREE.BoxGeometry(0.012, 0.018, 0.085), s * (x + out), y, z + 0.04), hex); }
+}
+function decal(B, body, z, y, r, hex, inner, innerHex) { // a round sticker on both doors
+  for (const s of [-1, 1]) {
+    const x = Math.max(body.userData.xAt(z, y + r), body.userData.xAt(z, y - r), body.userData.xAt(z, y)) + 0.008;
+    B.add(at(new THREE.CylinderGeometry(r, r, 0.012, 28), s * x, y, z, 0, 0, Math.PI / 2), hex);
+    if (inner) B.add(at(new THREE.ExtrudeGeometry(inner, { depth: 0.012, bevelEnabled: false }), s * (x + 0.004), y, z, s * Math.PI / 2, 0, 0), innerHex);
+  }
+}
 
 function bodyShape(p, top, r = 0.3) {
   const s = new THREE.Shape(), L = p.len / 2;
@@ -101,168 +126,298 @@ function lights(B, p, L, y, x = 0.62, ty = y + 0.15) {
   // number plates
   for (const [z, yy] of [[L + 0.12, Math.max(p.b + 0.12, y - 0.3)], [R - 0.02, Math.max(p.b + 0.12, ty - 0.55)]]) { B.box(0.62, 0.2, 0.03, 0x30343c, 0, yy, z); B.box(0.56, 0.15, 0.04, z > 0 ? 0xffffff : 0xffe27a, 0, yy, z + Math.sign(z) * 0.01); }
 }
+
+// A complete closed car: lower body, glass greenhouse, roof, pillars, lights, plates, doors, mirrors.
+function stdCar(B, G, c, p, o) {
+  const DK = 0x24272e, Lb = LB || B;
+  const arches = [{ z: p.axF, y: p.rF, r: p.rF + 0.13 }, { z: p.axR, y: p.rR, r: p.rR + 0.13 }];
+  const body = push(B, loft(o.body, Object.assign({ nt: 3, nb: 6, tum: 0.1, mid: 0.42, arches, col: (x, y, z) => y < (o.sill ?? p.b + 0.05) ? DK : (o.col ? o.col(x, y, z) : c) }, o.bodyOpt || {})));
+  let gl = null;
+  if (o.glass) {
+    gl = loft(o.glass, Object.assign({ nt: 3.2, nb: 6, tum: 0.3, mid: 0.2, ps: 14, zs: 30, col: 0xffffff }, o.glassOpt || {}));
+    push(G, gl);
+    const gS = gl.userData.S, [r0, r1] = o.roof, roof = [];
+    const zs = [r0 - 0.12, r0, r0 + (r1 - r0) * 0.25, (r0 + r1) / 2, r0 + (r1 - r0) * 0.75, r1, r1 + 0.12];
+    zs.forEach((z, i) => { const [w, , t] = gS(z), k = i === 0 || i === 6 ? 0.45 : 0.92; roof.push([z, gl.userData.xAt(z, t - 0.06) * k + 0.01, t - 0.06, t + (o.roofT ?? 0.018)]); });
+    push(B, loft(roof, { nt: 5, nb: 5, tum: 0, mid: 0.5, ps: 10, zs: 20, col: o.roofCol ?? c }));
+    const pil = (z, y0, y1, r, hex) => { for (const sx of [-1, 1]) tube(B, [sx * gl.userData.xAt(z, y0), y0, z], [sx * gl.userData.xAt(z, y1), y1, z], r, hex); };
+    const gz = o.glass.map(q => q[0]), gf = Math.max(...gz), gb = Math.min(...gz);
+    for (const sx of [-1, 1]) { // A and C pillars run from the bottom of the glass to the roof
+      const za = gf - 0.12, ya = gS(za)[1] + 0.05, zt = r1, yt = gS(r1)[2] - 0.04;
+      tube(B, [sx * gl.userData.xAt(za, ya), ya, za], [sx * gl.userData.xAt(zt, yt) * 0.98, yt, zt], o.pa ?? 0.045, c);
+      const zc = gb + 0.14, yc = gS(zc)[1] + 0.05, z2 = r0, y2 = gS(r0)[2] - 0.04;
+      tube(B, [sx * gl.userData.xAt(zc, yc), yc, zc], [sx * gl.userData.xAt(z2, y2) * 0.98, y2, z2], o.pc ?? 0.06, c);
+    }
+    for (const z of o.bp || []) { const [, b, t] = gS(z); pil(z, b + 0.05, t - 0.05, 0.035, o.bpCol ?? DK); }
+  }
+  if (o.dash) B.box(o.dash[0], 0.16, 0.35, DK, 0, o.dash[1], o.dash[2]);
+  const xb = (z, y) => body.userData.xAt(z, y);
+  // lights
+  if (o.head) for (const sx of [-1, 1]) { const [x, y, z, sw = 0.2, sh = 0.07, ry = 0.3, rx = 0] = o.head; ell(B, 0x2a2d35, sx * x, y, z, sw + 0.04, sh + 0.025, 0.12, sx * ry, rx); ell(Lb, LITE, sx * x, y, z + 0.015, sw, sh, 0.1, sx * ry, rx); }
+  if (o.tail) for (const sx of [-1, 1]) { const [x, y, z, sw = 0.2, sh = 0.06, ry = 0.2] = o.tail; ell(B, 0x1a1c22, sx * x, y, z, sw + 0.03, sh + 0.02, 0.06, -sx * ry); ell(Lb, TAIL, sx * x, y, z - 0.012, sw, sh, 0.05, -sx * ry); }
+  if (o.ind) for (const sx of [-1, 1]) ell(Lb, 0xffb347, sx * o.ind[0], o.ind[1], o.ind[2], 0.05, 0.035, 0.07, sx * 1.1);
+  // bumpers, plates
+  if (o.bumper) { const [yf, zf, yr, zr, w = 1.9, hx = CHROME] = o.bumper; ell(B, hx, 0, yf, zf, w / 2, 0.09, 0.12); ell(B, hx, 0, yr, zr, w / 2, 0.09, 0.12); }
+  if (o.plate) { const [yf, zf, yr, zr] = o.plate; B.box(0.56, 0.15, 0.02, 0xffffff, 0, yf, zf); B.box(0.56, 0.15, 0.02, 0xffe27a, 0, yr, zr); }
+  if (o.grille) { const [y, z, w, h] = o.grille; ell(B, DK, 0, y, z, w / 2, h / 2, 0.08); for (let k = -2; k <= 2; k++) B.box(0.02, h * 0.8, 0.04, 0x4a4e57, k * w / 6, y, z + 0.06); }
+  // doors and handles
+  if (o.doors) { const [y0, y1] = o.doorY; for (const z of o.doors) seam(B, body, z, y0, y1); hseam(B, body, y0, Math.min(...o.doors), Math.max(...o.doors)); for (let i = 0; i < o.doors.length - 1; i++) { const z = o.doors[i] - 0.25, y = y1 - 0.1; for (const sx of [-1, 1]) B.box(0.03, 0.035, 0.15, 0x9aa3ad, sx * (xb(z, y) + 0.012), y, z); } }
+  if (o.mirror) for (const sx of [-1, 1]) { const [z, y] = o.mirror, x = xb(z, y - 0.05) || 0.9; tube(B, [sx * (x - 0.05), y - 0.05, z + 0.02], [sx * (x + 0.14), y, z], 0.025, DK); ell(B, c, sx * (x + 0.18), y + 0.02, z - 0.02, 0.06, 0.075, 0.12); ell(B, 0xd7dde5, sx * (x + 0.235), y + 0.02, z - 0.02, 0.008, 0.06, 0.1); }
+  return { body, gl, xb };
+}
+function sideWindows(B, G, body, list, frame = 0x1a1f28) { // [z, y, w(len), h]
+  for (const [z, y, l, h] of list) for (const sx of [-1, 1]) {
+    const x = Math.max(body.userData.xAt(z, y + h / 2), body.userData.xAt(z, y - h / 2)) + 0.004;
+    B.box(0.03, h + 0.08, l + 0.08, frame, sx * x, y, z); G.box(0.03, h, l, 0xffffff, sx * (x + 0.012), y, z);
+  }
+}
 export const MODELS = {
   racer: {
-    name: 'Race Car', paint: 0, speed: 1.0,
-    p: { len: 4.4, wid: 2.0, b: 0.3, axF: 1.4, axR: -1.35, rF: 0.44, rR: 0.5 }, tw: 0.86, ww: 0.42, rim: 0xe9eef5,
+    name: 'Race Car', paint: 0, speed: 1.0, hat: false,
+    p: { len: 4.6, wid: 2.04, b: 0.28, axF: 1.42, axR: -1.38, rF: 0.42, rR: 0.46 }, tw: 0.8, ww: 0.38, rim: 0xe9eef5,
     build(B, G, c, p) {
-      B.add(extrudeSide(bodyShape(p, [[2.2, 0.3], [2.28, 0.6], [1.7, 0.76], [0.55, 0.86], [-1.4, 0.98], [-2.2, 1.04], [-2.2, 0.3]], 0.3), p.wid, 0.1), c);
-      G.add(extrudeSide(profile([[-1.25, 0.9], [-0.7, 1.42], [0.05, 1.42], [0.75, 0.84]], 0.2), p.wid * 0.74, 0.06), 0xffffff);
-      B.add(extrudeSide(profile([[-0.95, 1.32], [-0.7, 1.48], [0.0, 1.48], [0.25, 1.32]], 0.12), p.wid * 0.72, 0.04), c);
+      const DK = 0x24272e;
+      const body = push(B, loft([
+        [-2.3, 0.5, 0.44, 0.78], [-2.24, 0.84, 0.36, 0.9], [-2.06, 0.97, 0.31, 0.96], [-1.7, 1.02, 0.28, 0.98], [-1.3, 1.04, 0.28, 0.96],
+        [-0.8, 0.99, 0.28, 0.9], [-0.2, 0.95, 0.28, 0.85], [0.5, 0.96, 0.28, 0.79], [1.1, 0.99, 0.28, 0.73], [1.6, 0.98, 0.29, 0.67],
+        [2.0, 0.9, 0.3, 0.6], [2.22, 0.72, 0.33, 0.53], [2.32, 0.4, 0.37, 0.48],
+      ], { nt: 2.3, nb: 6, tum: 0.1, mid: 0.4, arches: [{ z: p.axF, y: p.rF, r: p.rF + 0.13 }, { z: p.axR, y: p.rR, r: p.rR + 0.13 }], col: (x, y) => y < 0.335 ? DK : c }));
+      const gl = loft([
+        [-1.85, 0.5, 0.8, 0.9], [-1.5, 0.68, 0.78, 1.06], [-1.0, 0.74, 0.76, 1.2], [-0.5, 0.76, 0.74, 1.27], [-0.05, 0.76, 0.72, 1.27],
+        [0.35, 0.74, 0.7, 1.13], [0.75, 0.7, 0.68, 0.9], [0.98, 0.6, 0.68, 0.76],
+      ], { nt: 3.2, nb: 6, tum: 0.36, mid: 0.2, ps: 14, zs: 30, col: 0xffffff });
+      push(G, gl);
+      const gS = gl.userData.S;
+      const roof = []; for (const [z, k] of [[-1.25, 0.5], [-1.0, 0.86], [-0.5, 0.9], [-0.05, 0.9], [0.2, 0.86], [0.38, 0.5]]) { const [w, , t] = gS(z); roof.push([z, w * 0.64 * k, t - 0.05, t + 0.016]); }
+      push(B, loft(roof, { nt: 5, nb: 5, tum: 0, mid: 0.5, ps: 10, zs: 18, col: c }));
+      // pillars
       for (const s of [-1, 1]) {
-        B.box(0.05, 0.13, 3.3, 0xffd21a, s * 1.07, 0.58, 0.05); B.box(0.05, 0.05, 3.3, 0xffffff, s * 1.07, 0.68, 0.05);
-        B.add(at(new THREE.CylinderGeometry(0.34, 0.34, 0.04, 20), s * 1.08, 0.72, -0.25, 0, 0, Math.PI / 2), 0xffffff);
-        B.add(at(new THREE.ExtrudeGeometry(starShape(0.24, 0.1), { depth: 0.03, bevelEnabled: false }), s * 1.11, 0.72, -0.25, s * Math.PI / 2), 0xffc21a);
-        B.box(0.08, 0.4, 0.08, DARK, s * 0.6, 1.2, -1.95); B.cyl(0.07, 0.07, 0.3, CHROME, s * 0.42, 0.42, -2.3, 8);
+        tube(B, [s * 0.66, 0.78, 0.82], [s * 0.5, 1.24, 0.2], 0.045, c);
+        tube(B, [s * 0.5, 1.25, -1.0], [s * 0.6, 0.93, -1.75], 0.07, c);
+        tube(B, [s * 0.7, 0.8, -0.55], [s * 0.53, 1.25, -0.55], 0.035, DK);
       }
-      B.list[B.list.length - 1]; B.box(2.0, 0.08, 0.5, DARK, 0, 1.42, -2.0); B.box(0.06, 0.25, 0.55, c, -0.98, 1.42, -2.0); B.box(0.06, 0.25, 0.55, c, 0.98, 1.42, -2.0);
-      B.box(1.2, 0.16, 0.1, DARK, 0, 0.42, 2.27);
-      B.box(0.5, 0.04, 1.6, 0xffffff, -0.16, 0.86, 1.3); B.box(0.5, 0.04, 1.6, 0xffffff, 0.16, 0.86, 1.3);
-      lights(B, p, 2.15, 0.6, 0.66, 0.82);
-    }, drv: [-0.3, 1.1], mir: [0.62, 0.95], doors: [0.7, -0.75], doorH: [0.35, 0.92],
+      // interior: dash and seats so the cabin is not empty
+      B.box(1.3, 0.16, 0.35, DK, 0, 0.8, 0.5); B.box(0.5, 0.55, 0.18, 0x30343c, -0.32, 0.88, -0.75); B.box(0.5, 0.55, 0.18, 0x30343c, 0.32, 0.88, -0.75);
+      // nose: grille, intakes, splitter, lights
+      ell(B, DK, 0, 0.42, 2.22, 0.5, 0.08, 0.12);
+      for (const sx of [-1, 1]) ell(B, DK, sx * 0.62, 0.4, 2.1, 0.2, 0.07, 0.12, sx * 0.4);
+      B.box(1.5, 0.03, 0.2, DK, 0, 0.3, 2.18);
+      const Lb = LB || B;
+      for (const sx of [-1, 1]) {
+        ell(B, 0x2a2d35, sx * 0.6, 0.565, 1.99, 0.25, 0.05, 0.15, sx * 0.42, -0.3);
+        ell(Lb, LITE, sx * 0.61, 0.575, 2.0, 0.21, 0.04, 0.12, sx * 0.42, -0.3);
+        ell(Lb, 0xffb347, sx * 0.84, 0.54, 1.92, 0.06, 0.035, 0.08, sx * 0.9);
+        // tail lights: a thin glowing bar on each side
+        ell(B, 0x1a1c22, sx * 0.62, 0.8, -2.2, 0.3, 0.07, 0.06, -sx * 0.3);
+        ell(Lb, TAIL, sx * 0.62, 0.805, -2.215, 0.26, 0.045, 0.05, -sx * 0.3);
+        // side air intake behind the door, mirror, exhausts
+        const xi = body.userData.xAt(-0.95, 0.55); ell(B, DK, sx * (xi - 0.005), 0.55, -0.95, 0.012, 0.09, 0.32);
+        tube(B, [sx * 0.82, 0.78, 0.66], [sx * 0.98, 0.84, 0.62], 0.025, DK);
+        ell(B, c, sx * 1.02, 0.86, 0.6, 0.06, 0.07, 0.12); ell(B, 0xd7dde5, sx * 1.075, 0.86, 0.6, 0.008, 0.055, 0.1);
+        B.add(at(new THREE.CylinderGeometry(0.07, 0.08, 0.22, 12), sx * 0.34, 0.37, -2.24, 0, Math.PI / 2), CHROME);
+        B.add(at(new THREE.CylinderGeometry(0.05, 0.05, 0.24, 10), sx * 0.34, 0.37, -2.245, 0, Math.PI / 2), 0x111111);
+      }
+      Lb.box(0.9, 0.025, 0.03, TAIL, 0, 0.84, -2.25);
+      B.box(1.3, 0.13, 0.28, DK, 0, 0.36, -2.13); // diffuser
+      for (let k = -2; k <= 2; k++) B.box(0.02, 0.12, 0.26, 0x3a3d44, k * 0.22, 0.34, -2.14);
+      // number plates
+      B.box(0.56, 0.15, 0.02, 0xffffff, 0, 0.44, 2.3); B.box(0.56, 0.15, 0.02, 0xffe27a, 0, 0.6, -2.27);
+      // ducktail wing on short struts
+      const wing = new THREE.Shape(); wing.moveTo(-0.28, 0); wing.quadraticCurveTo(-0.05, 0.08, 0.28, 0.02); wing.lineTo(0.28, -0.01); wing.quadraticCurveTo(-0.05, 0.02, -0.28, -0.03); wing.closePath();
+      const wg = new THREE.ExtrudeGeometry(wing, { depth: 1.7, bevelEnabled: true, bevelSize: 0.01, bevelThickness: 0.01, bevelSegments: 2 }); wg.rotateY(-Math.PI / 2); wg.rotateY(Math.PI); wg.translate(-0.85, 0, 0); wg.rotateY(Math.PI / 2); wg.rotateY(-Math.PI / 2);
+      B.add(at(new THREE.ExtrudeGeometry(wing, { depth: 1.7, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-0.85, 0, 0), 0, 1.16, -1.95, Math.PI), DK);
+      for (const sx of [-1, 1]) { B.box(0.04, 0.22, 0.16, DK, sx * 0.55, 1.03, -1.97); B.box(0.03, 0.16, 0.5, c, sx * 0.86, 1.16, -1.95); }
+      // doors, handles, side sticker with a star
+      seam(B, body, 0.62, 0.36, 0.78); seam(B, body, -0.82, 0.36, 0.86); hseam(B, body, 0.36, -0.82, 0.62);
+      for (const sx of [-1, 1]) { const xh = body.userData.xAt(-0.55, 0.74); B.box(0.03, 0.035, 0.16, 0x9aa3ad, sx * (xh + 0.012), 0.74, -0.55); }
+      decal(B, body, -0.12, 0.56, 0.2, 0xffffff, starShape(0.15, 0.065), 0xffc21a);
+    }, drv: [-0.35, 0.98],
   },
   monster: {
     name: 'Monster Truck', paint: 1, speed: 0.96,
     p: { len: 4.3, wid: 2.1, b: 1.15, axF: 1.45, axR: -1.45, rF: 0.95, rR: 0.95 }, tw: 1.32, ww: 0.75, rim: 0xffd21a, chunky: true,
     build(B, G, c, p) {
-      B.add(extrudeSide(bodyShape(p, [[2.15, 1.15], [2.22, 1.62], [1.3, 1.82], [-0.8, 1.86], [-0.85, 2.1], [-2.15, 2.1], [-2.18, 1.15]], 0.2), p.wid, 0.1), c);
-      G.add(extrudeSide(profile([[-0.85, 1.8], [-0.7, 2.6], [0.15, 2.6], [0.65, 1.8]], 0.15), p.wid * 0.8, 0.05), 0xffffff);
-      B.add(extrudeSide(profile([[-0.78, 2.52], [-0.7, 2.68], [0.1, 2.68], [0.3, 2.52]], 0.08), p.wid * 0.78, 0.03), c);
-      B.box(1.7, 0.06, 1.2, DARK, 0, 2.13, -1.5);
-      B.box(1.2, 0.5, 3.6, DARK, 0, 1.0, 0);
-      for (const z of [-1.45, 1.45]) { B.box(2.4, 0.22, 0.22, DARK, 0, 0.95, z); for (const s of [-1, 1]) B.add(at(new THREE.CylinderGeometry(0.1, 0.1, 0.9, 8), s * 0.5, 1.15, z, 0, 0, s * 0.6), 0xff3b3b); }
-      for (let k = 0; k < 4; k++) B.sph(0.13, 0xffe680, -0.45 + k * 0.3, 2.76, 0.0, 1, 1, 0.7);
-      B.box(2.2, 0.28, 0.25, CHROME, 0, 1.2, 2.2); B.box(2.2, 0.28, 0.25, CHROME, 0, 1.2, -2.2);
-      for (const s of [-1, 1]) B.add(at(new THREE.BoxGeometry(0.05, 0.16, 2.6), s * 1.12, 1.55, 0.2), 0x1b1b1b);
-      lights(B, p, 2.15, 1.5, 0.7, 1.7);
-    }, drv: [-0.25, 2.2], mir: [0.55, 1.95], doors: [0.5, -0.85], doorH: [1.2, 1.8],
+      const DK = 0x24272e;
+      const { body } = stdCar(B, G, c, p, {
+        body: [[-2.2, 0.7, 1.3, 1.75], [-2.14, 1.0, 1.2, 1.88], [-1.6, 1.05, 1.15, 1.9], [0.4, 1.05, 1.15, 1.92], [1.2, 1.05, 1.15, 1.86], [1.8, 1.02, 1.17, 1.8], [2.12, 0.95, 1.2, 1.68], [2.24, 0.6, 1.28, 1.52]],
+        bodyOpt: { nt: 5, nb: 6, tum: 0.05, arches: [] }, sill: 1.2,
+        col: (x, y, z) => (z < -0.85 && y > 1.82) ? DK : c,
+        glass: [[-0.85, 0.7, 1.78, 1.95], [-0.8, 0.86, 1.75, 2.55], [0.0, 0.88, 1.75, 2.62], [0.45, 0.86, 1.75, 2.55], [0.95, 0.8, 1.78, 1.95]],
+        glassOpt: { nt: 6, nb: 6, tum: 0.12, mid: 0.2 }, roof: [-0.72, 0.42], roofT: 0.05, pa: 0.06, pc: 0.08, bp: [-0.15],
+        head: [0.62, 1.66, 2.2, 0.2, 0.08, 0.15], tail: [0.75, 1.66, -2.17, 0.12, 0.1, 0.1], ind: [0.93, 1.55, 2.0],
+        grille: [1.45, 2.24, 0.9, 0.3], doors: [0.55, -0.75], doorY: [1.25, 1.82], mirror: [0.7, 2.0], dash: [1.5, 1.85, 0.65],
+      });
+      // light pod on the roof, bed rails, bars and shocks
+      B.box(1.3, 0.1, 0.14, DK, 0, 2.72, 0.2); for (let k = 0; k < 4; k++) { ell(B, DK, -0.45 + k * 0.3, 2.84, 0.24, 0.13, 0.13, 0.06); ell(LB || B, LITE, -0.45 + k * 0.3, 2.84, 0.28, 0.11, 0.11, 0.04); }
+      for (const sx of [-1, 1]) { tube(B, [sx * 0.95, 1.95, -0.9], [sx * 0.95, 1.95, -2.1], 0.05, CHROME); tube(B, [sx * 0.6, 2.7, 0.2], [sx * 0.65, 2.55, -0.1], 0.03, DK); }
+      B.box(1.2, 0.5, 3.6, DK, 0, 1.0, 0);
+      for (const z of [-1.45, 1.45]) { B.add(at(new THREE.CylinderGeometry(0.12, 0.12, 2.3, 10), 0, 0.95, z, 0, 0, Math.PI / 2), 0x3a3d44); for (const sx of [-1, 1]) { tube(B, [sx * 0.4, 1.25, z], [sx * 1.0, 0.95, z], 0.1, 0xff3b3b); tube(B, [sx * 0.4, 1.25, z], [sx * 1.0, 0.95, z], 0.06, CHROME); } }
+      for (const z of [-2.25, 2.28]) B.add(at(new THREE.CylinderGeometry(0.13, 0.13, 2.1, 12), 0, 1.25, z, 0, 0, Math.PI / 2), CHROME);
+      for (const sx of [-1, 1]) for (const z of [p.axF, p.axR]) { const t = new THREE.TorusGeometry(1.08, 0.13, 8, 20, Math.PI); at(t, sx * 1.15, 0.95, z, Math.PI / 2, 0, 0, 1, 1, 1.4); B.add(t, DK); }
+      decal(B, body, -1.4, 1.55, 0.22, 0xffffff, starShape(0.16, 0.07), 0xff7a1a);
+    }, drv: [-0.2, 2.15],
   },
   buggy: {
     name: 'Beach Buggy', paint: 2, speed: 1.02,
     p: { len: 3.7, wid: 1.9, b: 0.45, axF: 1.25, axR: -1.15, rF: 0.5, rR: 0.62 }, tw: 0.98, ww: 0.55, rim: 0xff4f9a, chunky: true,
     build(B, G, c, p) {
-      B.add(extrudeSide(bodyShape(p, [[1.85, 0.45], [1.9, 0.75], [1.0, 0.98], [-1.75, 1.02], [-1.85, 0.45]], 0.25), p.wid, 0.1), c);
-      B.box(1.3, 0.08, 1.7, DARK, 0, 1.06, -0.35);
-      B.box(0.9, 0.5, 0.18, 0x30343c, 0, 1.3, -0.85);
-      for (const z of [-0.9, 0.5]) { const t = new THREE.TorusGeometry(0.75, 0.06, 6, 16, Math.PI); at(t, 0, 1.05, z, 0, 0, 0, 1, 1.25, 1); B.add(t, DARK); }
-      B.add(at(new THREE.CylinderGeometry(0.06, 0.06, 1.45, 6), 0, 1.98, -0.2, 0, Math.PI / 2), DARK);
-      for (let k = 0; k < 3; k++) B.sph(0.14, 0xffe680, -0.35 + k * 0.35, 1.98, 0.55, 1, 1, 0.7);
-      B.box(1.5, 0.12, 0.12, DARK, 0, 0.6, 1.95);
-      lights(B, p, 1.85, 0.75, 0.55, 0.9);
-    }, drv: [-0.3, 1.45],
+      const DK = 0x24272e, Lb = LB || B;
+      const body = push(B, loft([[-1.86, 0.55, 0.6, 0.98], [-1.75, 0.8, 0.5, 1.02], [-1.2, 0.86, 0.46, 1.0], [-0.4, 0.9, 0.46, 0.98], [0.5, 0.88, 0.46, 0.95], [1.2, 0.8, 0.48, 0.9], [1.7, 0.66, 0.52, 0.78], [1.88, 0.38, 0.58, 0.7]],
+        { nt: 2.6, nb: 5, tum: 0.12, mid: 0.45, arches: [{ z: p.axF, y: p.rF, r: p.rF + 0.14 }, { z: p.axR, y: p.rR, r: p.rR + 0.14 }], col: (x, y, z) => y > 0.93 && z < 0.55 && z > -1.45 && Math.abs(x) < 0.68 ? DK : c }));
+      B.box(0.55, 0.45, 0.12, 0x30343c, -0.28, 1.2, -0.85); B.box(0.55, 0.45, 0.12, 0x30343c, 0.28, 1.2, -0.85);
+      // roll cage of tubes
+      for (const sx of [-1, 1]) { tube(B, [sx * 0.7, 0.98, -1.1], [sx * 0.62, 2.0, -0.9], 0.055, DK); tube(B, [sx * 0.62, 2.0, -0.9], [sx * 0.62, 2.0, 0.15], 0.055, DK); tube(B, [sx * 0.62, 2.0, 0.15], [sx * 0.75, 0.98, 0.65], 0.055, DK); }
+      tube(B, [-0.62, 2.0, -0.9], [0.62, 2.0, -0.9], 0.055, DK); tube(B, [-0.62, 2.0, 0.15], [0.62, 2.0, 0.15], 0.055, DK);
+      B.box(1.2, 0.03, 0.9, 0xff4f9a, 0, 2.07, -0.38);
+      for (let k = 0; k < 3; k++) { ell(B, DK, -0.35 + k * 0.35, 2.12, 0.15, 0.12, 0.12, 0.07); ell(Lb, LITE, -0.35 + k * 0.35, 2.12, 0.19, 0.1, 0.1, 0.04); }
+      for (const sx of [-1, 1]) { ell(B, 0x2a2d35, sx * 0.48, 0.8, 1.72, 0.17, 0.12, 0.08); ell(Lb, LITE, sx * 0.48, 0.8, 1.75, 0.14, 0.1, 0.06); ell(Lb, TAIL, sx * 0.58, 0.88, -1.84, 0.12, 0.07, 0.04); }
+      tube(B, [-0.9, 0.62, 1.95], [0.9, 0.62, 1.95], 0.06, DK); tube(B, [-0.9, 0.62, -1.95], [0.9, 0.62, -1.95], 0.06, DK);
+      B.add(at(new THREE.CylinderGeometry(0.1, 0.12, 0.4, 10), 0.45, 0.7, -1.9, 0, Math.PI / 2), CHROME);
+      B.box(0.9, 0.12, 0.3, DK, 0, 1.0, 0.6);
+      decal(B, body, -0.2, 0.72, 0.2, 0xffffff, starShape(0.15, 0.065), 0xff4f9a);
+    }, drv: [-0.3, 1.38],
   },
   police: {
-    name: 'Police Car', paint: 5, speed: 1.0,
-    p: { len: 4.5, wid: 2.0, b: 0.35, axF: 1.45, axR: -1.4, rF: 0.44, rR: 0.44 }, tw: 0.86, ww: 0.4, rim: CHROME, bar: true,
-    build(B, G, c, p) {
-      B.add(extrudeSide(bodyShape(p, [[2.25, 0.35], [2.3, 0.72], [1.4, 0.9], [0.75, 0.95], [-1.45, 1.0], [-2.25, 1.0], [-2.28, 0.35]], 0.25), p.wid, 0.1), c);
-      G.add(extrudeSide(profile([[-1.5, 0.95], [-0.95, 1.6], [0.25, 1.6], [0.85, 0.92]], 0.18), p.wid * 0.78, 0.05), 0xffffff);
-      B.add(extrudeSide(profile([[-1.15, 1.5], [-0.9, 1.66], [0.15, 1.66], [0.4, 1.5]], 0.1), p.wid * 0.78, 0.03), 0xffffff);
-      for (const s of [-1, 1]) { B.box(0.05, 0.42, 2.0, 0xffffff, s * 1.08, 0.66, -0.15); }
-      B.box(1.4, 0.12, 0.5, DARK, 0, 1.74, -0.35);
-      B.box(2.1, 0.22, 0.22, DARK, 0, 0.45, 2.3); B.box(2.1, 0.22, 0.22, DARK, 0, 0.45, -2.3);
-      lights(B, p, 2.22, 0.65, 0.66, 0.8);
-    }, drv: [-0.35, 1.18], mir: [0.75, 1.0], doors: [0.75, -0.2, -1.2], doorH: [0.4, 0.95],
+    name: 'Police Car', paint: 5, speed: 1.0, bar: true, hat: false,
+    p: { len: 4.6, wid: 2.0, b: 0.3, axF: 1.45, axR: -1.4, rF: 0.44, rR: 0.44 }, tw: 0.78, ww: 0.38, rim: CHROME,
+    build(B, G, c, p) { sedanBody(B, G, c, p, { col: (x, y, z) => z > -1.15 && z < 0.98 && y > 0.4 && y < 0.95 ? 0xf4f6f8 : c }); },
+    drv: [-0.3, 1.08], barPos: [0, 1.66, -0.3],
   },
-  fire: { th: 0.03, tp: 0.04, cr: 0.02,
-    name: 'Fire Truck', paint: 0, speed: 0.93,
-    p: { len: 6.2, wid: 2.2, b: 0.45, axF: 2.0, axR: -1.8, rF: 0.55, rR: 0.55 }, tw: 0.95, ww: 0.48, rim: CHROME, bar: true, honk: 'siren',
+  fire: {
+    name: 'Fire Truck', paint: 0, speed: 0.93, bar: true, honk: 'siren', hat: false,
+    p: { len: 6.3, wid: 2.24, b: 0.42, axF: 2.0, axR: -1.8, rF: 0.55, rR: 0.55 }, tw: 0.9, ww: 0.46, rim: CHROME,
     build(B, G, c, p) {
-      B.add(extrudeSide(bodyShape(p, [[3.1, 0.45], [3.18, 1.3], [2.95, 1.45], [1.0, 1.5], [1.0, 2.35], [-3.1, 2.35], [-3.12, 0.45]], 0.18), p.wid, 0.1), c);
-      G.add(extrudeSide(profile([[1.1, 1.4], [1.15, 2.3], [2.35, 2.3], [2.95, 1.45]], 0.15), p.wid * 0.84, 0.05), 0xffffff);
-      B.add(extrudeSide(profile([[1.08, 2.22], [1.12, 2.45], [2.3, 2.45], [2.45, 2.22]], 0.08), p.wid * 0.84, 0.03), c);
-      for (const s of [-1, 1]) {
-        B.box(0.05, 0.16, 6.0, 0xffffff, s * 1.13, 1.0, 0); B.box(0.05, 0.08, 6.0, 0xffd21a, s * 1.13, 1.15, 0);
-        for (let k = 0; k < 4; k++) B.box(0.05, 0.9, 0.9, CHROME, s * 1.13, 1.75, -2.6 + k * 1.0);
-        B.box(0.1, 0.12, 4.6, CHROME, s * 0.55, 2.62, -0.8);
-      }
-      for (let k = 0; k < 10; k++) B.box(1.1, 0.07, 0.07, CHROME, 0, 2.62, -3.0 + k * 0.48);
-      for (const z of [-2.6, 1.3]) B.box(0.2, 0.3, 0.2, CHROME, 0, 2.45, z);
-      B.add(at(new THREE.CylinderGeometry(0.45, 0.45, 0.6, 14), 0, 1.6, -3.2, 0, Math.PI / 2), 0xffd21a);
-      B.box(2.3, 0.28, 0.25, CHROME, 0, 0.55, 3.2);
-      lights(B, p, 3.1, 0.85, 0.75, 1.0);
-    }, drv: [1.95, 1.95], mir: [2.9, 1.6], barPos: [0, 2.52, 1.75],
+      const DK = 0x24272e;
+      const { body } = stdCar(B, G, c, p, {
+        body: [[-3.16, 0.95, 0.5, 1.3], [-3.1, 1.12, 0.45, 1.4], [0.9, 1.12, 0.45, 1.42], [2.6, 1.12, 0.45, 1.42], [2.95, 1.1, 0.46, 1.38], [3.12, 1.04, 0.5, 1.3], [3.18, 0.8, 0.56, 1.1]],
+        bodyOpt: { nt: 7, nb: 7, tum: 0.03, mid: 0.4 }, col: (x, y, z) => y > 0.88 && y < 1.02 ? 0xffffff : c,
+        glass: [[1.0, 0.9, 1.3, 1.45], [1.08, 1.06, 1.28, 2.38], [2.2, 1.06, 1.28, 2.4], [2.75, 1.04, 1.3, 2.1], [3.0, 0.96, 1.32, 1.5], [3.08, 0.7, 1.35, 1.42]],
+        glassOpt: { nt: 7, nb: 7, tum: 0.06, mid: 0.2 }, roof: [1.15, 2.45], roofT: 0.06, pa: 0.07, pc: 0.09, bp: [1.75], bpCol: c,
+        head: [0.72, 0.85, 3.15, 0.17, 0.11, 0.05], tail: [0.85, 1.05, -3.17, 0.11, 0.1, 0.05], ind: [1.05, 0.85, 3.0],
+        grille: [0.82, 3.17, 0.95, 0.42], bumper: [0.55, 3.25, 0.55, -3.22, 2.2], plate: [0.55, 3.38, 0.75, -3.2], mirror: [2.85, 1.9],
+      });
+      // equipment body with shutter lockers, ladder and hose reel
+      const box = push(B, loft([[-3.12, 1.08, 1.2, 2.32], [-3.08, 1.12, 1.15, 2.36], [0.85, 1.12, 1.15, 2.36], [0.92, 1.06, 1.2, 2.3]], { nt: 8, nb: 8, tum: 0.02, mid: 0.4, col: c }));
+      for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) { const z = -2.55 + k * 0.95, x = box.userData.xAt(z, 1.75) + 0.01; B.box(0.04, 0.85, 0.85, CHROME, sx * x, 1.75, z); for (let j = 0; j < 6; j++) B.box(0.05, 0.02, 0.8, 0xa9b0b9, sx * (x + 0.01), 1.4 + j * 0.13, z); B.box(0.06, 0.05, 0.14, DK, sx * (x + 0.03), 1.4, z); }
+      for (const sx of [-1, 1]) { tube(B, [sx * 0.55, 2.62, -3.0], [sx * 0.55, 2.62, 1.6], 0.05, CHROME); for (const z of [-2.6, 1.0]) tube(B, [sx * 0.55, 2.62, z], [sx * 0.55, 2.38, z], 0.05, CHROME); }
+      for (let k = 0; k < 13; k++) tube(B, [-0.55, 2.62, -2.9 + k * 0.36], [0.55, 2.62, -2.9 + k * 0.36], 0.03, CHROME);
+      B.add(at(new THREE.CylinderGeometry(0.42, 0.42, 0.7, 20), 0, 1.75, -3.25, 0, Math.PI / 2), 0xffd21a);
+      B.add(at(new THREE.CylinderGeometry(0.2, 0.2, 0.74, 14), 0, 1.75, -3.25, 0, Math.PI / 2), 0x8a6a10);
+      for (const sx of [-1, 1]) B.box(0.5, 0.06, 0.3, DK, sx * 1.2, 0.5, -0.4);
+      decal(B, body, 1.6, 0.98, 0.0, 0xffffff);
+      for (const sx of [-1, 1]) { const x = body.userData.xAt(1.6, 1.05) + 0.01; B.add(at(new THREE.CylinderGeometry(0.22, 0.22, 0.012, 24), sx * x, 0.68, 1.6, 0, 0, Math.PI / 2), 0xffd21a); B.add(at(new THREE.ExtrudeGeometry(starShape(0.16, 0.07), { depth: 0.012, bevelEnabled: false }), sx * (x + 0.005), 0.68, 1.6, sx * Math.PI / 2), 0xe8262b); }
+    }, drv: [2.0, 1.75], barPos: [0, 2.5, 1.8],
   },
-  icecream: { th: 0.03, tp: 0.04, cr: 0.02,
-    name: 'Ice Cream Van', paint: 8, base: 0x9ff0d8, speed: 0.92, honk: 'jingle',
-    p: { len: 4.8, wid: 2.1, b: 0.4, axF: 1.6, axR: -1.5, rF: 0.46, rR: 0.46 }, tw: 0.9, ww: 0.42, rim: 0xff7ab8,
+  icecream: {
+    name: 'Ice Cream Van', paint: 8, base: 0x9ff0d8, speed: 0.92, honk: 'jingle', hat: false,
+    p: { len: 4.9, wid: 2.12, b: 0.38, axF: 1.6, axR: -1.5, rF: 0.46, rR: 0.46 }, tw: 0.84, ww: 0.4, rim: 0xff7ab8,
     build(B, G, c, p) {
-      B.add(extrudeSide(bodyShape(p, [[2.4, 0.4], [2.45, 1.0], [2.15, 1.12], [1.45, 1.15], [1.4, 2.5], [-2.35, 2.55], [-2.4, 0.4]], 0.22), p.wid, 0.1), c);
-      G.add(extrudeSide(profile([[1.3, 1.1], [1.35, 2.35], [1.6, 2.35], [2.25, 1.1]], 0.12), p.wid * 0.86, 0.05), 0xffffff);
-      for (const s of [-1, 1]) { B.box(0.05, 0.3, 4.6, 0xff7ab8, s * 1.11, 0.7, 0); }
-      B.box(0.05, 0.9, 1.6, 0x3a2b2b, -1.11, 1.7, -0.6);
-      for (let k = 0; k < 5; k++) B.add(at(new THREE.BoxGeometry(0.7, 0.06, 0.34), -1.35, 2.3, -1.25 + k * 0.33, 0, 0, 0.35), k % 2 ? 0xffffff : 0xff7ab8);
-      B.add(at(new THREE.ConeGeometry(0.42, 1.1, 12), 0, 3.0, -0.6, 0, Math.PI), 0xe0a458);
-      B.sph(0.5, 0xffb3d1, 0, 3.6, -0.6); B.sph(0.4, 0xfff3c4, 0, 4.05, -0.6); B.sph(0.12, 0xe0233b, 0, 4.5, -0.6);
-      B.box(2.2, 0.24, 0.24, CHROME, 0, 0.5, 2.42); B.box(2.2, 0.24, 0.24, CHROME, 0, 0.5, -2.42);
-      lights(B, p, 2.4, 0.75, 0.7, 1.1);
-    }, drv: [1.55, 1.62], mir: [2.1, 1.3], doors: [1.3], doorH: [0.45, 2.3],
+      const DK = 0x24272e;
+      const { body } = stdCar(B, G, c, p, {
+        body: [[-2.44, 0.92, 0.45, 1.2], [-2.38, 1.05, 0.4, 1.28], [1.3, 1.06, 0.4, 1.28], [1.9, 1.04, 0.41, 1.24], [2.3, 0.98, 0.44, 1.12], [2.46, 0.7, 0.52, 0.98]],
+        bodyOpt: { nt: 5, nb: 7, tum: 0.03 }, col: (x, y, z) => y > 0.62 && y < 0.78 ? 0xff7ab8 : c,
+        glass: [[1.18, 0.95, 1.12, 1.3], [1.24, 1.0, 1.1, 2.2], [1.5, 1.0, 1.1, 2.25], [1.95, 0.98, 1.1, 1.75], [2.25, 0.9, 1.12, 1.3], [2.34, 0.7, 1.15, 1.22]],
+        glassOpt: { nt: 6, nb: 7, tum: 0.06 }, roof: [1.32, 1.7], roofT: 0.04, pa: 0.06, pc: 0.07,
+        head: [0.66, 0.85, 2.42, 0.18, 0.1, 0.1], tail: [0.86, 1.0, -2.43, 0.1, 0.12, 0.05], ind: [0.95, 0.82, 2.3],
+        grille: [0.68, 2.46, 0.8, 0.22], bumper: [0.5, 2.5, 0.5, -2.48, 2.05], plate: [0.55, 2.6, 0.7, -2.48], mirror: [2.0, 1.55],
+      });
+      const box = push(B, loft([[-2.4, 1.0, 1.15, 2.45], [-2.34, 1.06, 1.1, 2.55], [1.15, 1.06, 1.1, 2.55], [1.24, 1.0, 1.15, 2.48]], { nt: 6, nb: 8, tum: 0.04, mid: 0.4, col: (x, y) => y > 2.38 ? 0xff7ab8 : c }));
+      // serving hatch with a counter and a striped awning, on the left side
+      const xw = box.userData.xAt(-0.6, 1.75);
+      B.box(0.06, 0.9, 1.7, 0x3a2b2b, -xw - 0.01, 1.75, -0.6); B.box(0.35, 0.06, 1.8, 0xf4f4f4, -xw - 0.15, 1.3, -0.6);
+      G.box(0.03, 0.85, 1.6, 0xffffff, -xw - 0.03, 1.75, -0.6);
+      for (let k = 0; k < 6; k++) B.add(at(new THREE.BoxGeometry(0.7, 0.05, 0.3), -xw - 0.32, 2.3, -1.35 + k * 0.3, 0, 0, 0.35), k % 2 ? 0xffffff : 0xff7ab8);
+      for (const [y, z] of [[1.7, -1.6], [1.85, 0.4]]) { ell(B, 0xffb3d1, xw + 0.02, y, z, 0.03, 0.2, 0.2); ell(B, 0xe0a458, xw + 0.02, y - 0.3, z, 0.03, 0.2, 0.1); }
+      // giant cone on the roof
+      B.add(at(new THREE.ConeGeometry(0.42, 1.1, 18), 0, 3.08, -0.6, 0, Math.PI), 0xe0a458);
+      for (let k = 0; k < 6; k++) B.add(at(new THREE.TorusGeometry(0.3 - k * 0.04, 0.02, 4, 16), 0, 3.2 - k * 0.14, -0.6, 0, Math.PI / 2), 0xc8894a);
+      ell(B, 0xffb3d1, 0, 3.65, -0.6, 0.5, 0.42, 0.5); ell(B, 0xfff3c4, 0, 4.05, -0.6, 0.4, 0.36, 0.4); ell(B, 0xe0233b, 0, 4.48, -0.6, 0.12, 0.12, 0.12);
+    }, drv: [1.6, 1.42],
   },
   bubble: {
-    name: 'Bubble Car', paint: 4, base: 0x26c6b5, speed: 0.98,
-    p: { len: 3.6, wid: 1.85, b: 0.32, axF: 1.15, axR: -1.15, rF: 0.42, rR: 0.42 }, tw: 0.82, ww: 0.36, rim: 0xffffff,
+    name: 'Bubble Car', paint: 4, base: 0x26c6b5, speed: 0.98, hat: false,
+    p: { len: 3.7, wid: 1.9, b: 0.3, axF: 1.15, axR: -1.15, rF: 0.42, rR: 0.42 }, tw: 0.74, ww: 0.34, rim: 0xffffff,
     build(B, G, c, p) {
-      B.add(extrudeSide(bodyShape(p, [[1.8, 0.32], [1.88, 0.65], [1.3, 0.85], [0.6, 0.98], [-0.6, 1.02], [-1.6, 0.85], [-1.82, 0.32]], 0.6), p.wid, 0.12), c);
-      G.add(extrudeSide(profile([[-0.95, 0.93], [-0.55, 1.52], [0.25, 1.52], [0.8, 0.9]], 0.4), p.wid * 0.74, 0.06), 0xffffff);
-      B.add(extrudeSide(profile([[-0.7, 1.44], [-0.45, 1.6], [0.1, 1.6], [0.4, 1.44]], 0.18), p.wid * 0.72, 0.03), c);
-      for (const s of [-1, 1]) for (const z of [p.axF, p.axR]) B.sph(0.6, c, s * 0.82, 0.62, z, 0.6, 0.6, 1.05, 2);
-      for (const s of [-1, 1]) { B.sph(0.2, LITE, s * 0.75, 0.78, 1.55, 1, 1, 0.8); B.sph(0.12, TAIL, s * 0.7, 0.75, -1.75, 1, 1, 0.6); }
-      B.box(1.7, 0.16, 0.2, CHROME, 0, 0.42, 1.86); B.box(1.7, 0.16, 0.2, CHROME, 0, 0.42, -1.86);
-    }, drv: [-0.1, 1.08], mir: [0.72, 0.98], doors: [0.75, -0.75], doorH: [0.38, 0.95],
+      const { body } = stdCar(B, G, c, p, {
+        body: [[-1.86, 0.45, 0.42, 0.7], [-1.76, 0.78, 0.35, 0.86], [-1.3, 0.9, 0.32, 0.98], [-0.5, 0.93, 0.32, 1.03], [0.3, 0.93, 0.32, 1.0], [0.95, 0.9, 0.33, 0.92], [1.45, 0.84, 0.35, 0.8], [1.78, 0.66, 0.38, 0.68], [1.88, 0.35, 0.44, 0.58]],
+        bodyOpt: { nt: 2.2, nb: 4, tum: 0.08, mid: 0.45 },
+        glass: [[-1.05, 0.5, 0.92, 1.0], [-0.8, 0.7, 0.9, 1.36], [-0.2, 0.75, 0.88, 1.56], [0.4, 0.72, 0.88, 1.48], [0.8, 0.6, 0.9, 1.14], [0.95, 0.42, 0.92, 1.0]],
+        glassOpt: { nt: 2.4, nb: 6, tum: 0.28 }, roof: [-0.55, 0.3], roofT: 0.02,
+        head: [0.55, 0.72, 1.7, 0.16, 0.16, 0.35], tail: [0.62, 0.78, -1.8, 0.1, 0.1, 0.3], ind: [0.78, 0.6, 1.55],
+        bumper: [0.4, 1.86, 0.4, -1.86, 1.6], plate: [0.5, 1.9, 0.6, -1.88], doors: [0.75, -0.75], doorY: [0.38, 0.95], mirror: [0.72, 1.0],
+      });
+      for (const sx of [-1, 1]) for (const z of [p.axF, p.axR]) ell(B, c, sx * 0.8, 0.62, z, 0.2, 0.36, 0.62);
+      decal(B, body, 0, 0.62, 0.18, 0xffffff, starShape(0.13, 0.055), 0xff7ab8);
+    }, drv: [-0.1, 1.05],
   },
   jeep: {
     name: 'Jungle Jeep', paint: 3, base: 0x58b947, speed: 1.0,
-    p: { len: 4.0, wid: 2.0, b: 0.6, axF: 1.35, axR: -1.3, rF: 0.58, rR: 0.58 }, tw: 0.98, ww: 0.5, rim: 0xd7dde5, chunky: true,
+    p: { len: 4.0, wid: 2.0, b: 0.6, axF: 1.35, axR: -1.3, rF: 0.58, rR: 0.58 }, tw: 0.92, ww: 0.48, rim: 0xd7dde5, chunky: true,
     build(B, G, c, p) {
-      B.add(extrudeSide(bodyShape(p, [[2.0, 0.6], [2.05, 1.25], [0.8, 1.32], [-1.95, 1.36], [-2.0, 0.6]], 0.12), p.wid, 0.08), c);
-      B.box(1.6, 0.06, 1.9, DARK, 0, 1.38, -0.75);
-      G.box(1.7, 0.6, 0.05, 0xffffff, 0, 1.68, 0.62);
-      B.box(1.8, 0.07, 0.08, DARK, 0, 1.99, 0.62); B.box(0.07, 0.68, 0.08, DARK, -0.88, 1.66, 0.62); B.box(0.07, 0.68, 0.08, DARK, 0.88, 1.66, 0.62);
-      const t = new THREE.TorusGeometry(0.85, 0.07, 6, 16, Math.PI); at(t, 0, 1.35, -1.0, 0, 0, 0, 1, 0.9, 1); B.add(t, DARK);
-      B.box(1.2, 0.26, 0.1, DARK, 0, 0.95, 2.03);
-      for (let k = 0; k < 5; k++) B.box(0.06, 0.24, 0.05, 0x111111, -0.4 + k * 0.2, 0.95, 2.08);
-      for (const s of [-1, 1]) B.box(0.5, 0.1, 3.2, DARK, s * 1.05, 0.62, 0);
-      lights(B, p, 2.04, 1.0, 0.68, 1.05);
-    }, drv: [-0.35, 1.72], spare: true,
+      const DK = 0x24272e, Lb = LB || B;
+      const body = push(B, loft([[-2.04, 0.92, 0.7, 1.32], [-1.98, 1.0, 0.62, 1.38], [0.6, 1.0, 0.62, 1.38], [0.8, 0.98, 0.62, 1.32], [1.9, 0.96, 0.64, 1.28], [2.05, 0.9, 0.66, 1.22], [2.1, 0.7, 0.7, 1.1]],
+        { nt: 6, nb: 7, tum: 0.03, mid: 0.4, arches: [{ z: p.axF, y: p.rF, r: p.rF + 0.14 }, { z: p.axR, y: p.rR, r: p.rR + 0.14 }], col: (x, y, z) => (y > 1.33 && z < 0.55 && Math.abs(x) < 0.85) ? 0x2c2f25 : y < 0.66 ? DK : c }));
+      for (const sx of [-1, 1]) { const t = new THREE.TorusGeometry(0.75, 0.1, 6, 16, Math.PI); at(t, sx * 0.98, 0.62, p.axF, Math.PI / 2, 0, 0, 1, 1, 1); B.add(t, DK); const t2 = new THREE.TorusGeometry(0.75, 0.1, 6, 16, Math.PI); at(t2, sx * 0.98, 0.62, p.axR, Math.PI / 2, 0, 0, 1, 1, 1); B.add(t2, DK); }
+      // windscreen frame, roll bar, seats
+      G.box(1.7, 0.6, 0.04, 0xffffff, 0, 1.7, 0.66);
+      tube(B, [-0.88, 1.38, 0.66], [-0.88, 2.02, 0.62], 0.045, DK); tube(B, [0.88, 1.38, 0.66], [0.88, 2.02, 0.62], 0.045, DK); tube(B, [-0.88, 2.02, 0.62], [0.88, 2.02, 0.62], 0.045, DK);
+      tube(B, [-0.85, 1.38, -1.05], [-0.8, 2.15, -1.0], 0.06, DK); tube(B, [0.85, 1.38, -1.05], [0.8, 2.15, -1.0], 0.06, DK); tube(B, [-0.8, 2.15, -1.0], [0.8, 2.15, -1.0], 0.06, DK);
+      B.box(0.55, 0.5, 0.15, 0x4a3b2a, -0.35, 1.62, -0.75); B.box(0.55, 0.5, 0.15, 0x4a3b2a, 0.35, 1.62, -0.75);
+      // round headlights, grille slots, bumper, winch, jerry can
+      for (const sx of [-1, 1]) { B.add(at(new THREE.CylinderGeometry(0.17, 0.17, 0.08, 18), sx * 0.66, 1.1, 2.08, 0, Math.PI / 2), 0x2a2d35); B.add(at(new THREE.CylinderGeometry(0.13, 0.13, 0.04, 18), sx * 0.66, 1.1, 2.12, 0, Math.PI / 2), LITE); Lb.list.push(B.list.pop()); ell(Lb, TAIL, sx * 0.82, 1.1, -2.06, 0.08, 0.12, 0.04); }
+      for (let k = 0; k < 6; k++) B.box(0.07, 0.36, 0.06, 0x14160f, -0.36 + k * 0.144, 1.02, 2.1);
+      B.box(2.0, 0.24, 0.26, DK, 0, 0.72, 2.18); B.box(0.5, 0.2, 0.2, 0x3a3d44, 0, 0.85, 2.3); B.box(2.0, 0.24, 0.26, DK, 0, 0.72, -2.1);
+      B.box(0.3, 0.45, 0.18, 0x3f6b2a, 0.65, 1.45, -2.12);
+      for (const sx of [-1, 1]) B.box(0.35, 0.08, 2.4, DK, sx * 1.08, 0.66, 0);
+    }, drv: [-0.35, 1.68], spare: true,
   },
-  bus: { th: 0.03, tp: 0.04, cr: 0.02,
-    name: 'School Bus', paint: 2, base: 0xffc21a, speed: 0.88, honk: 'bus',
-    p: { len: 7.4, wid: 2.3, b: 0.45, axF: 2.5, axR: -2.3, rF: 0.55, rR: 0.55 }, tw: 0.98, ww: 0.5, rim: CHROME,
+  bus: {
+    name: 'School Bus', paint: 2, base: 0xffc21a, speed: 0.88, honk: 'bus', hat: false,
+    p: { len: 7.5, wid: 2.34, b: 0.42, axF: 2.55, axR: -2.3, rF: 0.55, rR: 0.55 }, tw: 0.92, ww: 0.46, rim: CHROME,
     build(B, G, c, p) {
-      B.add(extrudeSide(bodyShape(p, [[3.7, 0.45], [3.78, 1.3], [3.6, 2.75], [-3.7, 2.8], [-3.72, 0.45]], 0.3), p.wid, 0.1), c);
-      for (const s of [-1, 1]) {
-        for (let k = 0; k < 5; k++) { B.box(0.04, 0.8, 1.05, 0x1a1f28, s * 1.155, 2.02, -2.8 + k * 1.25); G.box(0.05, 0.75, 1.0, 0xffffff, s * 1.17, 2.02, -2.8 + k * 1.25); }
-        B.box(0.05, 0.07, 7.2, 0x1b1b1b, s * 1.17, 1.45, 0); B.box(0.05, 0.07, 7.2, 0x1b1b1b, s * 1.17, 1.15, 0);
-      }
-      G.box(2.0, 0.9, 0.05, 0xffffff, 0, 2.05, 3.66);
-      B.box(0.05, 0.6, 0.6, 0xe03131, -1.2, 1.8, 2.6);
-      B.box(2.3, 0.28, 0.25, DARK, 0, 0.55, 3.75); B.box(2.3, 0.28, 0.25, DARK, 0, 0.55, -3.75);
-      for (const s of [-1, 1]) { B.sph(0.13, 0xff9f1c, s * 0.9, 2.65, 3.6); B.sph(0.13, 0xff2d2d, s * 0.9, 2.65, -3.72); }
-      lights(B, p, 3.75, 0.85, 0.8, 1.0);
-    }, drv: [2.85, 1.95], mir: [3.7, 2.2],
+      const DK = 0x24272e, Lb = LB || B;
+      const { body } = stdCar(B, G, c, p, {
+        body: [[-3.76, 1.1, 0.5, 2.7], [-3.7, 1.17, 0.45, 2.82], [2.55, 1.17, 0.45, 2.84], [2.68, 1.16, 0.45, 2.6], [2.78, 1.12, 0.45, 1.75], [2.95, 1.05, 0.46, 1.6], [3.55, 1.0, 0.48, 1.5], [3.76, 0.86, 0.52, 1.36], [3.82, 0.6, 0.58, 1.2]],
+        bodyOpt: { nt: 7, nb: 8, tum: 0.03, mid: 0.35, zs: 60 }, roofCol: c,
+        head: [0.68, 1.1, 3.76, 0.16, 0.16, 0.2], tail: [0.9, 1.05, -3.77, 0.12, 0.12, 0.05], ind: [1.0, 1.4, 3.55],
+        grille: [1.0, 3.8, 0.9, 0.4], bumper: [0.55, 3.88, 0.55, -3.8, 2.3, DK], plate: [0.62, 3.97, 0.75, -3.86], mirror: [3.2, 1.8],
+      });
+      sideWindows(B, G, body, [0, 1, 2, 3, 4].map(k => [-2.85 + k * 1.2, 2.05, 1.0, 0.72]).concat([[2.15, 2.05, 0.6, 0.72]]));
+      G.box(2.05, 0.95, 0.04, 0xffffff, 0, 2.15, 2.8); B.box(2.15, 1.05, 0.03, 0x1a1f28, 0, 2.15, 2.78);
+      G.box(1.9, 0.6, 0.04, 0xffffff, 0, 2.1, -3.78); B.box(2.0, 0.7, 0.03, 0x1a1f28, 0, 2.1, -3.76);
+      hseam(B, body, 1.45, -3.6, 2.6, 0x1b1b1b, 0.004); hseam(B, body, 1.15, -3.6, 2.6, 0x1b1b1b, 0.004); hseam(B, body, 2.5, -3.6, 2.55, 0x1b1b1b, 0.004);
+      seam(B, body, 2.35, 0.5, 2.5); seam(B, body, 1.95, 0.5, 2.5);
+      B.box(0.05, 0.55, 0.55, 0xe03131, -1.2, 1.75, 2.0); // stop sign
+      for (const sx of [-1, 1]) { ell(Lb, 0xff9f1c, sx * 0.85, 2.7, 2.62, 0.1, 0.1, 0.05); ell(Lb, 0xff2d2d, sx * 0.85, 2.7, -3.74, 0.1, 0.1, 0.05); }
+      B.box(1.6, 0.25, 0.05, 0x1a1a1a, 0, 2.55, -3.78);
+    }, drv: [2.4, 1.75],
   },
   // traffic-only
   taxi: {
-    name: 'Taxi', paint: 2, base: 0xffcf2b, speed: 1, traffic: true,
-    p: { len: 4.4, wid: 1.95, b: 0.35, axF: 1.4, axR: -1.35, rF: 0.42, rR: 0.42 }, tw: 0.84, ww: 0.38, rim: CHROME,
+    name: 'Taxi', paint: 2, base: 0xffcf2b, speed: 1, traffic: true, hat: false,
+    p: { len: 4.5, wid: 1.96, b: 0.3, axF: 1.4, axR: -1.38, rF: 0.42, rR: 0.42 }, tw: 0.76, ww: 0.36, rim: CHROME,
     build(B, G, c, p) {
-      MODELS.sedan.build(B, G, c, p);
-      for (let k = 0; k < 8; k++) for (const s of [-1, 1]) B.box(0.05, 0.12, 0.25, k % 2 ? 0x111111 : 0xffffff, s * 1.06, 0.72, -1.0 + k * 0.25);
-      B.box(0.7, 0.28, 0.35, 0xffffff, 0, 1.78, -0.4);
-    }, drv: [-0.3, 1.15], mir: [0.72, 1.0], doors: [0.72, -0.25, -1.2], doorH: [0.4, 0.95],
+      const { body } = sedanBody(B, G, c, p, {});
+      hseam(B, body, 0.66, -1.2, 1.0, 0x111111, 0.006);
+      B.box(0.75, 0.26, 0.32, 0xffffff, 0, 1.7, -0.4); B.box(0.6, 0.14, 0.34, 0x111111, 0, 1.68, -0.4);
+    }, drv: [-0.3, 1.08],
   },
   sedan: {
-    name: 'Car', paint: 4, speed: 1, traffic: true,
-    p: { len: 4.4, wid: 1.95, b: 0.35, axF: 1.4, axR: -1.35, rF: 0.42, rR: 0.42 }, tw: 0.84, ww: 0.38, rim: CHROME,
-    build(B, G, c, p) {
-      B.add(extrudeSide(bodyShape(p, [[2.2, 0.35], [2.25, 0.72], [1.35, 0.88], [0.7, 0.95], [-1.35, 1.0], [-2.2, 0.98], [-2.22, 0.35]], 0.3), p.wid, 0.1), c);
-      G.add(extrudeSide(profile([[-1.45, 0.95], [-0.95, 1.58], [0.25, 1.58], [0.8, 0.92]], 0.22), p.wid * 0.78, 0.05), 0xffffff);
-      B.add(extrudeSide(profile([[-1.12, 1.48], [-0.9, 1.64], [0.15, 1.64], [0.4, 1.48]], 0.1), p.wid * 0.78, 0.03), c);
-      B.box(2.0, 0.2, 0.2, CHROME, 0, 0.45, 2.24); B.box(2.0, 0.2, 0.2, CHROME, 0, 0.45, -2.24);
-      lights(B, p, 2.18, 0.66, 0.64, 0.8);
-    }, drv: [-0.3, 1.15], mir: [0.72, 1.0], doors: [0.72, -0.25, -1.2], doorH: [0.4, 0.95],
+    name: 'Car', paint: 4, speed: 1, traffic: true, hat: false,
+    p: { len: 4.5, wid: 1.96, b: 0.3, axF: 1.4, axR: -1.38, rF: 0.42, rR: 0.42 }, tw: 0.76, ww: 0.36, rim: CHROME,
+    build(B, G, c, p) { sedanBody(B, G, c, p, {}); }, drv: [-0.3, 1.08],
   },
 };
+function sedanBody(B, G, c, p, o) {
+  return stdCar(B, G, c, p, Object.assign({
+    body: [[-2.28, 0.6, 0.42, 0.86], [-2.2, 0.88, 0.35, 0.96], [-1.9, 0.97, 0.31, 0.99], [-1.4, 0.99, 0.3, 1.0], [-0.6, 0.98, 0.3, 0.98], [0.3, 0.98, 0.3, 0.95], [1.0, 0.99, 0.3, 0.9], [1.6, 0.98, 0.31, 0.86], [2.05, 0.92, 0.33, 0.8], [2.25, 0.78, 0.36, 0.72], [2.32, 0.48, 0.42, 0.62]],
+    glass: [[-1.6, 0.6, 0.86, 0.96], [-1.4, 0.75, 0.84, 1.25], [-0.98, 0.79, 0.82, 1.5], [-0.3, 0.8, 0.82, 1.55], [0.3, 0.79, 0.82, 1.53], [0.65, 0.77, 0.82, 1.3], [0.95, 0.68, 0.84, 0.98], [1.06, 0.5, 0.86, 0.9]],
+    roof: [-1.02, 0.42], bp: [-0.3],
+    head: [0.62, 0.7, 2.18, 0.22, 0.08, 0.35], tail: [0.68, 0.84, -2.24, 0.22, 0.07, 0.25], ind: [0.86, 0.66, 2.0],
+    grille: [0.55, 2.3, 0.8, 0.18], bumper: [0.4, 2.3, 0.42, -2.28, 1.8, 0x30343c], plate: [0.42, 2.42, 0.62, -2.3],
+    doors: [0.98, -0.25, -1.2], doorY: [0.38, 0.94], mirror: [0.82, 1.0], dash: [1.3, 0.92, 0.75],
+  }, o));
+}
 export const PLAYABLE = ['racer', 'monster', 'buggy', 'police', 'fire', 'icecream', 'bubble', 'jeep', 'bus'];
 
 const wheelCache = new Map();
@@ -276,7 +431,7 @@ export function buildCar(id, opt, mats) {
   if (M.mir) for (const sx of [-1, 1]) { B.box(0.06, 0.05, 0.3, 0x30343c, sx * (p.wid / 2 + 0.05), M.mir[1] - 0.05, M.mir[0]); B.add(at(new THREE.BoxGeometry(0.1, 0.2, 0.32), sx * (p.wid / 2 + 0.2), M.mir[1], M.mir[0] - 0.05), col); B.add(at(new THREE.BoxGeometry(0.02, 0.15, 0.25), sx * (p.wid / 2 + 0.26), M.mir[1], M.mir[0] - 0.05), 0xd7dde5); }
   if (M.doors) for (const sx of [-1, 1]) for (const z of M.doors) B.box(0.02, M.doorH[1] - M.doorH[0], 0.03, 0x22262e, sx * (p.wid / 2 + 0.105), (M.doorH[0] + M.doorH[1]) / 2, z);
   if (M.doors) for (const sx of [-1, 1]) B.box(0.04, 0.04, 0.2, 0x9aa3ad, sx * (p.wid / 2 + 0.11), M.doorH[1] - 0.12, M.doors[0] - 0.3);
-  if (opt.driver) addDriver(B, opt.driver, 0, M.drv[1], M.drv[0], opt.xmas, opt.shirt);
+  if (opt.driver) addDriver(B, opt.driver, 0, M.drv[1], M.drv[0], opt.xmas && M.hat !== false, opt.shirt);
   if (M.spare) B.list.push(at(wheelGeo(0.5, 0.36, 0xd7dde5), 0, 1.2, -2.2, Math.PI / 2));
   const root = new THREE.Group(), tilt = new THREE.Group(), inner = new THREE.Group();
   const piv = 0.9; tilt.position.y = piv; inner.position.y = -piv;

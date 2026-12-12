@@ -1,5 +1,6 @@
 import { THREE, Bucket, at, paint, merge, clamp, lerp, damp, wrapA, rnd, pick, starShape } from './util.js';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -65,9 +66,16 @@ const moon = new THREE.DirectionalLight(0x9fb8ff, 0); scene.add(moon, moon.targe
 
 // clouds
 const cb = new Bucket();
-for (let k = 0; k < 18; k++) {
-  const a2 = k / 18 * Math.PI * 2 + rnd(-0.1, 0.1), r = rnd(450, 700), x = Math.cos(a2) * r, z = Math.sin(a2) * r, y = rnd(110, 180);
-  for (let j = 0; j < 7; j++) cb.sph(rnd(12, 24), 0xffffff, x + rnd(-34, 34), y + rnd(-5, 9), z + rnd(-16, 16), 1.5, 0.7, 1.1, 2);
+// cumulus clouds: many soft puffs per cloud, flat bottoms, shaded darker underneath
+for (let k = 0; k < 24; k++) {
+  const a2 = k / 24 * Math.PI * 2 + rnd(-0.12, 0.12), r = rnd(420, 760), x = Math.cos(a2) * r, z = Math.sin(a2) * r, base = rnd(105, 170), big = rnd(0.8, 1.35);
+  for (let j = 0; j < 9; j++) {
+    let g = new THREE.IcosahedronGeometry(rnd(11, 24) * big, 2); const u = j / 9; g.deleteAttribute('normal'); g.deleteAttribute('uv'); g = mergeVertices(g);
+    g.scale(1.35, 0.85, 1.1); g.translate(x + rnd(-40, 40) * big, base + rnd(2, 14) * big * (1 - Math.abs(u - 0.5)), z + rnd(-18, 18) * big);
+    const P = g.attributes.position, C = new Float32Array(P.count * 3);
+    for (let i = 0; i < P.count; i++) { if (P.getY(i) < base) P.setY(i, base + (P.getY(i) - base) * 0.12); const kk = 0.66 + 0.34 * Math.min(1, Math.max(0, (P.getY(i) - base) / 26)); C[i * 3] = kk; C[i * 3 + 1] = kk * 1.01; C[i * 3 + 2] = kk * 1.04; }
+    g.setAttribute('color', new THREE.BufferAttribute(C, 3)); g.computeVertexNormals(); cb.list.push(g.toNonIndexed());
+  }
 }
 const cloudMat = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false, emissive: 0x9aa6b8, transparent: true, opacity: 0.95 });
 const clouds = cb.mesh(cloudMat); scene.add(clouds);
@@ -171,7 +179,7 @@ function detail(mat, kind = 'world', snowy = false) {
     } else if (vWP.y < 14.0) { // painted wooden siding
       float b = fract(vWP.y / 0.3);
       float lip = smoothstep(0.0, 0.08, b) * (1.0 - smoothstep(0.9, 1.0, b));
-      diffuseColor.rgb *= (0.86 + 0.14 * lip) * (0.93 + 0.1 * g) * (0.97 + 0.03 * n3(vec3(t * 0.4, vWP.y * 30.0, 0.0)));
+      diffuseColor.rgb *= (0.86 + 0.14 * lip) * (0.93 + 0.1 * g);
       gH = b * 0.012; gR = -0.1;
     } else { // tall buildings: rendered concrete panels
       vec2 q = vec2(t / 3.0, vWP.y / 3.0); vec2 f = abs(fract(q) - 0.5);
@@ -204,7 +212,7 @@ function detail(mat, kind = 'world', snowy = false) {
   return mat;
 }
 const blobTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(0.6, 'rgba(0,0,0,.25)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
-const waterMat = new THREE.MeshStandardMaterial({ color: 0x1b8fc9, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.9 });
+const waterMat = new THREE.MeshStandardMaterial({ color: 0x1b8fc9, roughness: 0.22, metalness: 0.0, transparent: true, opacity: 0.9, envMapIntensity: 0.32 });
 waterMat.onBeforeCompile = sh => {
   sh.uniforms.uTime = T_U;
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -220,7 +228,22 @@ waterMat.onBeforeCompile = sh => {
   normal = normalize(normal + (viewMatrix * vec4(-gr.x, 0.0, -gr.y, 0.0)).xyz);
 }`)
     .replace('#include <color_fragment>', `#include <color_fragment>
-{ float r = length(vWP.xz * vec2(1.0)); float sh = smoothstep(2.5, 0.0, -vWP.y + 0.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.25, 0.75, 0.8), 0.0); }`);
+{
+  // shallow turquoise near the beach, deep blue further out, and foam that laps at the shore
+  vec2 a = abs(vWP.xz); float r = pow(pow(a.x, 4.0) + pow(a.y, 4.0), 0.25);
+  if (r > ${WD.EDGE - 30}.0) {
+    float shore = r - ${WD.EDGE + 8.9};
+    float wob = sin(vWP.x * 0.21 + uTime * 0.7) * 0.6 + sin(vWP.z * 0.17 - uTime * 0.9) * 0.6;
+    vec3 shallow = vec3(0.02, 0.28, 0.33), deep = vec3(0.0, 0.06, 0.18);
+    diffuseColor.rgb = mix(shallow, deep, smoothstep(0.0, 45.0, shore));
+    float wave = 0.5 + 0.5 * sin(shore * 1.1 - uTime * 1.6 + wob);
+    float foam = (1.0 - smoothstep(0.0, 2.6, shore + wob * 0.5)) * smoothstep(-1.0, 0.2, shore + wob * 0.5);
+    foam = max(foam, smoothstep(0.86, 0.99, wave) * (1.0 - smoothstep(1.0, 7.0, shore)) * 0.35);
+    float speck = fract(sin(dot(floor(vWP.xz * 3.0), vec2(12.9898, 78.233))) * 43758.5453);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.98, 1.0), foam * (0.65 + 0.35 * speck));
+    diffuseColor.a = mix(0.95, 1.0, foam);
+  }
+}`);
 };
 // Glowing surfaces write alpha above 1 into the (half-float) frame so the glow pass picks out only them.
 function glowMark(mat, expr) {
@@ -239,7 +262,7 @@ const mats = {
   car: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.06 }),
   wheel: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 }),
   rim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.9 }),
-  glass: new THREE.MeshPhysicalMaterial({ color: 0x1d3550, roughness: 0.02, metalness: 0.2, transparent: true, opacity: 0.5, clearcoat: 1 }),
+  glass: new THREE.MeshPhysicalMaterial({ color: 0x0f1c2e, roughness: 0.03, metalness: 0.3, transparent: true, opacity: 0.66, clearcoat: 1, envMapIntensity: 1.6 }),
   lamp: new THREE.MeshBasicMaterial({ vertexColors: true }),
   blob: new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
   water: waterMat,
@@ -340,7 +363,7 @@ class Parts {
     this.m.instanceMatrix.needsUpdate = true;
   }
 }
-const puffs = new Parts(220, new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.85 }));
+const puffs = new Parts(220, new THREE.IcosahedronGeometry(1, 2), new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.7, depthWrite: false }));
 const sparks = new Parts(360, new THREE.OctahedronGeometry(1, 0), new THREE.MeshBasicMaterial());
 const confetti = new Parts(300, new THREE.PlaneGeometry(1, 0.6), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
 const RAINBOW = [0xff3b3b, 0xff9f1c, 0xffd21a, 0x3bd16f, 0x2fb5ff, 0x9b5cf6];
@@ -1149,7 +1172,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { sus
 let pausedByHide = false;
 
 // ================= Main loop =================
-let last = performance.now(), T = 0, menuA = 0;
+let last = performance.now(), T = 0, menuA = 0, ORB = null;
 function frame(now) {
   requestAnimationFrame(frame);
   if (state === 'rest' || document.hidden) { last = now; return; }
@@ -1163,8 +1186,9 @@ function frame(now) {
       menuA += dt * 0.35;
       P.speed = 0; placeCar(car, P, 0); car.tilt.scale.setScalar(1); car.tilt.position.y = 0.9; car.tilt.rotation.set(0, 0, 0);
       const r = (car.len > 5.5 ? 14 : 10) * (innerWidth / innerHeight < 0.9 ? 1.25 : 1);
-      camera.position.set(P.x + Math.sin(menuA) * r, P.y + 3.4, P.z + Math.cos(menuA) * r);
-      camera.lookAt(P.x, P.y - 0.4, P.z);
+      if (ORB) camera.position.set(P.x + Math.sin(P.yaw + ORB.a) * ORB.r, P.y + ORB.h, P.z + Math.cos(P.yaw + ORB.a) * ORB.r);
+      else camera.position.set(P.x + Math.sin(menuA) * r, P.y + 3.4, P.z + Math.cos(menuA) * r);
+      camera.lookAt(P.x, P.y + (ORB ? ORB.ly : -0.4), P.z);
       if (innerWidth / innerHeight < 0.9) { camera.fov = 70; camera.updateProjectionMatrix(); }
       updateCollect(0, T);
     }
@@ -1533,4 +1557,4 @@ $('loading').remove();
 booted = true; attachHeadlights(); skyUpdate(0); bakeEnv();
 if (!checkRest()) showMenu();
 requestAnimationFrame(frame);
-window.__game = { info: () => JSON.stringify({ ...renderer.info.render, q: Q.level, fx: FX }), fx: (ao, bl) => { if (aoPass) aoPass.enabled = ao; if (bloomPass) bloomPass.enabled = bl; }, bloomPass: () => bloomPass, P, ST, R, startRace, state: () => state, golden, setPlayer: (x, z, yaw) => { Object.assign(P, { x, z, yaw, y: WD.groundAt(x, z), speed: 0 }); camYaw = yaw; }, IN, hop, arrow: () => arrow.visible + " " + arrow.position.y.toFixed(1) + " P " + P.y.toFixed(1) + " st " + state, J: () => J, newJob: () => newJob(), setCar: (id) => { ST.car = id; setPlayerCar(); } };
+window.__game = { info: () => JSON.stringify({ ...renderer.info.render, q: Q.level, fx: FX }), fx: (ao, bl) => { if (aoPass) aoPass.enabled = ao; if (bloomPass) bloomPass.enabled = bl; }, bloomPass: () => bloomPass, P, ST, R, startRace, state: () => state, golden, setPlayer: (x, z, yaw) => { Object.assign(P, { x, z, yaw, y: WD.groundAt(x, z), speed: 0 }); camYaw = yaw; }, IN, hop, arrow: () => arrow.visible + " " + arrow.position.y.toFixed(1) + " P " + P.y.toFixed(1) + " st " + state, J: () => J, newJob: () => newJob(), setCar: (id) => { ST.car = id; setPlayerCar(); }, orbit: (a, r, h, ly = 0.6) => { ORB = { a, r, h, ly }; } };

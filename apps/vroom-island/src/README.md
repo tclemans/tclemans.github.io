@@ -15,4 +15,5 @@ node pack.js site ../index.html
 - `main.js`: game loop, driving physics, lighting and day/night, car jobs, race, power-ups, play-time limit, menus
 - `world.js`: the island layout, ramps, buildings, school, bus stops, track and collectible spots
 - `cars.js`: the nine cars and six animal drivers, built from shapes in code
+- `loft.js`: smooth curved car bodies made from cross-sections
 - `audio.js`: sound effects, engine, music and the talking voice
