@@ -60,6 +60,15 @@ button:focus-visible{outline:4px solid #fff;outline-offset:3px}
 #raceHud.on{display:flex}
 #raceHud div{background:#20263a;color:#fff;border-radius:14px;padding:4px 14px;font-weight:800;font-size:22px;box-shadow:0 4px 0 rgba(0,0,0,.2)}
 #raceHud b{color:var(--yel)}
+#job{position:fixed;left:max(12px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));display:none;align-items:center;gap:10px;background:#fff;border-radius:999px;padding:6px 18px 6px 8px;
+  font-weight:800;font-size:clamp(17px,3.6vw,22px);box-shadow:0 5px 0 rgba(0,0,0,.14);pointer-events:none;max-width:calc(100vw - 190px)}
+#job.on{display:flex;animation:bump .5s}
+#job i{width:38px;height:38px;border-radius:50%;background:var(--c,#22b14c);flex:none;background-repeat:no-repeat;background-position:center;background-size:62%}
+#job[data-k=fire] i{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2c1 4 6 6 6 12a6 6 0 01-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-4-1-6 1-9z' fill='%23fff'/%3E%3C/svg%3E")}
+#job[data-k=icecream] i{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='8' r='5' fill='%23fff'/%3E%3Cpath d='M7 11l5 11 5-11z' fill='%23fff'/%3E%3C/svg%3E")}
+#job[data-k=bus] i,#job[data-k=school] i{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='3' y='4' width='18' height='13' rx='3' fill='%23fff'/%3E%3Ccircle cx='7' cy='19' r='2' fill='%23fff'/%3E%3Ccircle cx='17' cy='19' r='2' fill='%23fff'/%3E%3C/svg%3E")}
+#job[data-k=police] i{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2l8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5z' fill='%23fff'/%3E%3C/svg%3E")}
+#job[data-k=deliver] i{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='3' y='8' width='18' height='13' rx='1' fill='%23fff'/%3E%3Crect x='2' y='5' width='20' height='4' fill='%23fff'/%3E%3C/svg%3E")}
 #toast{position:fixed;left:50%;top:28%;transform:translate(-50%,-50%) scale(.4);opacity:0;pointer-events:none;text-align:center;transition:opacity .2s,transform .3s cubic-bezier(.3,1.6,.5,1);width:min(92vw,640px)}
 #toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
 #toast b{display:block;font-size:clamp(40px,9vw,76px);line-height:1;color:#fff;font-weight:800;-webkit-text-stroke:3px #20263a;paint-order:stroke fill;text-shadow:0 6px 0 rgba(0,0,0,.2)}
@@ -131,7 +140,7 @@ button:focus-visible{outline:4px solid #fff;outline-offset:3px}
 
 #loading{position:fixed;inset:0;display:grid;place-items:center;background:#47a8f5;color:#fff;font-size:34px;font-weight:800;z-index:30}
 body.xmas #menu h1{-webkit-text-stroke-color:#1f8a4c}
-@media (max-width:560px){#raceHud{left:max(10px,env(safe-area-inset-left));transform:none;top:calc(max(10px,env(safe-area-inset-top)) + 96px)}#menu header{padding-right:64px;padding-left:64px}}
+@media (max-width:560px){#job{bottom:auto;top:calc(max(10px,env(safe-area-inset-top)) + 96px);max-width:calc(100vw - 140px);font-size:16px}#job i{width:30px;height:30px}#raceHud{left:max(10px,env(safe-area-inset-left));transform:none;top:calc(max(10px,env(safe-area-inset-top)) + 96px)}#menu header{padding-right:64px;padding-left:64px}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition-duration:.01s!important}}
 @media (max-height:520px){#sheet{grid-template-columns:1fr 1fr;align-items:center;max-width:900px;border-radius:24px 24px 0 0;padding-top:10px}#menu h1{font-size:46px}.drv{width:48px;height:48px}.sw{width:32px;height:32px}#go{grid-column:1/-1}#carName{font-size:26px}.arrow{width:52px;height:52px}}
 </style>
@@ -157,6 +166,7 @@ body.xmas #menu h1{-webkit-text-stroke-color:#1f8a4c}
   <button id="btnHop" aria-label="Jump"><span><svg viewBox="0 0 24 24"><path d="M12 3l8 9h-5v8H9v-8H4z" fill="#fff"/></svg><br>Jump</span></button>
 </div>
 
+<div id="job"><i></i><span id="jobText"></span></div>
 <div id="toast"></div>
 
 <div id="menu">

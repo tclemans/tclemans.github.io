@@ -115,7 +115,7 @@ export function onRoad(x, z) {
 }
 
 // ---------- Collectible spots ----------
-export const spots = { stars: [], balloons: [], boxes: [], golden: [], rings: [] };
+export const spots = { stars: [], balloons: [], boxes: [], golden: [], rings: [], houses: [], lamps: [], busStops: [], school: null };
 
 function starLine(x0, z0, x1, z1, n, y = 1.2) {
   for (let i = 0; i < n; i++) { const t = n === 1 ? 0.5 : i / (n - 1); spots.stars.push([x0 + (x1 - x0) * t, y, z0 + (z1 - z0) * t]); }
@@ -188,7 +188,8 @@ function layoutSpots() {
 
 // ---------- Building helpers ----------
 const W = new Bucket();   // world, vertex coloured lambert
-const P = new Bucket();   // props/details (same material, separate mesh)
+const P = new Bucket();   // little lights: lamp heads, fairy lights (glow at night)
+const WIN = new Bucket(); // window glass (reflective by day, lit at night)
 let XMAS = false;
 const ROOF = [0xe2574c, 0x4f7cff, 0x6c5b7b, 0x2a9d8f, 0xf28f3b, 0xc0504d];
 const WALL = [0xfff1d6, 0xffd6e0, 0xd6f0ff, 0xe6ffd6, 0xfff7a8, 0xffe0c2, 0xe8dcff];
@@ -204,7 +205,7 @@ function windowsOnBox(cx, cz, w, d, y0, h, floors, cols, ry, col = 0x9fdcff) {
     for (const s of [-1, 1]) {
       const g1 = at(new THREE.BoxGeometry(ww, fh * 0.5, 0.12), ox, y, s * (d / 2 + 0.03));
       const g2 = at(new THREE.BoxGeometry(0.12, fh * 0.5, wd), s * (w / 2 + 0.03), y, oz);
-      W.add(at(g1, cx, 0, cz, ry), col); W.add(at(g2, cx, 0, cz, ry), col);
+      WIN.add(at(g1, cx, 0, cz, ry), col); WIN.add(at(g2, cx, 0, cz, ry), col);
     }
   }
 }
@@ -230,7 +231,10 @@ function house(cx, cz, w, d, ry = 0) {
   // door + windows facing +z local
   const c = Math.cos(ry), s = Math.sin(ry), fx = (lx, lz) => [cx + lx * c + lz * s, cz - lx * s + lz * c];
   let p = fx(0, d / 2 + 0.05); W.box(1.6, 2.6, 0.2, spick([0x8a4b2a, 0x2a6f97, 0xc0392b]), p[0], 1.3, p[1], ry);
-  for (const ox of [-w / 3, w / 3]) { p = fx(ox, d / 2 + 0.05); W.box(1.5, 1.4, 0.2, 0x9fdcff, p[0], h * 0.6, p[1], ry); W.box(1.9, 0.25, 0.3, 0xffffff, p[0], h * 0.6 - 0.8, p[1], ry); }
+  for (const ox of [-w / 3, w / 3]) { p = fx(ox, d / 2 + 0.05); WIN.box(1.5, 1.4, 0.2, 0x9fdcff, p[0], h * 0.6, p[1], ry); W.box(1.9, 0.25, 0.3, 0xffffff, p[0], h * 0.6 - 0.8, p[1], ry); W.box(1.8, 0.16, 0.24, 0xffffff, p[0], h * 0.6 + 0.78, p[1], ry); }
+  for (const sx of [-1, 1]) { p = fx(sx * (w / 2 + 0.05), 0); WIN.box(0.2, 1.3, 1.4, 0x9fdcff, p[0], h * 0.6, p[1], ry); }
+  p = fx(0, d / 2 + 0.9); W.box(2.4, 0.3, 1.4, 0xd9d4cc, p[0], 0.15, p[1], ry);
+  { const o = fx(0, d / 2 + 6); const dp = fx(0, d / 2 + 1); spots.houses.push({ x: cx, z: cz, top: h + 2.5, door: dp, out: o }); }
   p = fx(w / 2 - 1.2, -d / 4); W.box(0.9, 2.5, 0.9, 0xb5651d, p[0], h + 1.6, p[1], ry);  // chimney
   box(cx - (Math.abs(c) * w + Math.abs(s) * d) / 2, cx + (Math.abs(c) * w + Math.abs(s) * d) / 2, cz - (Math.abs(s) * w + Math.abs(c) * d) / 2, cz + (Math.abs(s) * w + Math.abs(c) * d) / 2, h + 2);
 }
@@ -254,7 +258,8 @@ function shop(cx, cz, w, d, ry, signCol) {
     const lx = -w / 2 + (i + 0.5) * w / stripes, p = fx(lx, d / 2 + 1.1);
     W.add(at(new THREE.BoxGeometry(w / stripes, 0.2, 2.4), p[0], 3.6, p[1], ry, -0.35), i % 2 ? 0xffffff : signCol);
   }
-  let p = fx(0, d / 2 + 0.06); W.box(w * 0.7, 2.2, 0.15, 0x9fdcff, p[0], 1.6, p[1], ry);
+  let p = fx(0, d / 2 + 0.06); WIN.box(w * 0.7, 2.2, 0.15, 0x9fdcff, p[0], 1.6, p[1], ry);
+  { const o = fx(0, d / 2 + 6); spots.houses.push({ x: cx, z: cz, top: h + 1, door: fx(0, d / 2 + 1), out: o, shop: true }); }
   p = fx(0, d / 2 + 0.2); W.box(w * 0.6, 1.3, 0.3, signCol, p[0], 5.0, p[1], ry);
   box(cx - (Math.abs(c) * w + Math.abs(s) * d) / 2, cx + (Math.abs(c) * w + Math.abs(s) * d) / 2, cz - (Math.abs(s) * w + Math.abs(c) * d) / 2, cz + (Math.abs(s) * w + Math.abs(c) * d) / 2, h + 1);
 }
@@ -288,7 +293,10 @@ function palm(x, z) {
 }
 function lamp(x, z) {
   W.cyl(0.12, 0.16, 5, 0x3d4b5c, x, 2.5, z, 6);
-  W.sph(0.45, XMAS ? 0xffe08a : 0xfffbe0, x, 5.2, z, 1, 1, 1, 1);
+  W.add(at(new THREE.CylinderGeometry(0.06, 0.06, 1.1, 5), x - 0.5, 5.05, z, 0, 0, Math.PI / 2), 0x3d4b5c);
+  W.add(at(new THREE.ConeGeometry(0.45, 0.4, 10), x - 1.0, 5.15, z), 0x3d4b5c);
+  P.sph(0.3, 0xfff3c4, x - 1.0, 4.9, z, 1, 0.6, 1, 1);
+  spots.lamps.push([x - 1.0, 4.7, z]);
   if (XMAS) W.add(at(new THREE.TorusGeometry(0.55, 0.14, 6, 12), x, 4.3, z, 0, Math.PI / 2), 0x2b8a4b);
   circle(x, z, 0.3, 5);
 }
@@ -320,7 +328,7 @@ export function buildWorld(scene, mats, xmas) {
   const S = 760, N = 152;
   const gg = new THREE.PlaneGeometry(S, S, N, N); gg.rotateX(-Math.PI / 2);
   const pos = gg.attributes.position, cols = new Float32Array(pos.count * 3), c = new THREE.Color();
-  const grass = new THREE.Color(xmas ? 0xeef4fb : 0x79c94a), grass2 = new THREE.Color(xmas ? 0xdde8f5 : 0x5fb63d), sand = new THREE.Color(0xf3dca0), wet = new THREE.Color(0xc9b27a), hillC = new THREE.Color(xmas ? 0xf8fbff : 0x8fd45a), pad = new THREE.Color(0xe3dccb);
+  const grass = new THREE.Color(xmas ? 0xdfe8f2 : 0x6fbf45), grass2 = new THREE.Color(xmas ? 0xcbd8e8 : 0x4f9e33), sand = new THREE.Color(0xf3dca0), wet = new THREE.Color(0xc9b27a), hillC = new THREE.Color(xmas ? 0xf8fbff : 0x8fd45a), pad = new THREE.Color(0xe3dccb);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), h = terrainH(x, z);
     pos.setY(i, h);
@@ -336,7 +344,7 @@ export function buildWorld(scene, mats, xmas) {
     cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
   }
   gg.setAttribute('color', new THREE.BufferAttribute(cols, 3)); gg.computeVertexNormals();
-  const ground = new THREE.Mesh(gg, mats.world); ground.receiveShadow = true; scene.add(ground);
+  const ground = new THREE.Mesh(gg, mats.ground); ground.receiveShadow = true; scene.add(ground);
 
   // Water
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), mats.water); sea.rotation.x = -Math.PI / 2; sea.position.y = WATER_Y; scene.add(sea);
@@ -382,6 +390,7 @@ export function buildWorld(scene, mats, xmas) {
     if (i === 2 && j === 2) { carWash(groups); continue; }
     if (i === 0 && j === 2) { fireStation(cx, cz); continue; }
     if (i === 1 && j === 2) { iceCream(cx, cz); continue; }
+    if (i === 2 && j === 1) { school(cx, cz); continue; }
     for (const [ox, oz] of [[-13, -13], [13, -13], [-13, 13], [13, 13]]) {
       if (j === 0) tower(cx + ox, cz + oz, sr(14, 18), sr(14, 18));
       else if (j === 1) shop(cx + ox, cz + oz, 16, 14, oz > 0 ? 0 : Math.PI, spick([0xff4f6d, 0x2fb5ff, 0x22c55e, 0xff9f1c, 0xa855f7]));
@@ -389,6 +398,7 @@ export function buildWorld(scene, mats, xmas) {
     }
   }
   for (const a of LINES) for (const b of LINES) lamp(a + 8, b + 8);
+  busStop(-175, -61.5, Math.PI); busStop(-105, -148.5, 0); busStop(-8.5, -175, Math.PI / 2); busStop(-201.5, -105, -Math.PI / 2); busStop(60, 8.5, Math.PI); busStop(-112, 8.5, Math.PI); busStop(8.5, 120, -Math.PI / 2);
 
   // Meadow north-east of town
   windmill(42, -150, groups);
@@ -409,7 +419,7 @@ export function buildWorld(scene, mats, xmas) {
     if (onRoad(x, z) || islandR(x, z) > EDGE - 16 || (x < 6 && z < 6 && x > -216 && z > -216)) continue;
     if (Math.hypot(x - pond.x, z - pond.z) < pond.r + 2) continue;
     const y = terrainH(x, z);
-    P.sph(0.28, xmas ? spick([0xff3b3b, 0x3bd16f, 0xffd21a]) : spick([0xff5c8a, 0xffd23f, 0xffffff, 0xb388ff, 0xff8c42]), x, y + 0.35, z, 1, 0.7, 1, 0);
+    W.sph(0.28, xmas ? spick([0xff3b3b, 0x3bd16f, 0xffd21a]) : spick([0xff5c8a, 0xffd23f, 0xffffff, 0xb388ff, 0xff8c42]), x, y + 0.35, z, 1, 0.7, 1, 0);
   }
   // Beach palms + lighthouse
   for (let k = 0; k < 70; k++) {
@@ -456,7 +466,8 @@ export function buildWorld(scene, mats, xmas) {
   groups.track = trk;
 
   scene.add(W.chunks(mats.world, 60, true, true));
-  scene.add(P.chunks(mats.bright, 90, false, false));
+  scene.add(P.chunks(mats.glow, 90, false, false));
+  scene.add(WIN.chunks(mats.win, 70, false, true));
   return groups;
 }
 
@@ -511,6 +522,36 @@ function iceCream(cx, cz) {
   tower(cx + 13, cz - 13, 14, 14);
   house(cx + 13, cz + 14, 11, 9, 0);
   house(cx - 13, cz - 15, 11, 9, Math.PI);
+}
+function school(cx, cz) {
+  const w = 40, d = 18, h = 10, fz = cz + 3;
+  W.box(w, h, d, 0xd9614c, cx, h / 2, fz);
+  W.box(w + 1, 0.8, d + 1, 0xfff1d6, cx, h + 0.4, fz);
+  W.box(12, 4, d * 0.8, 0xd9614c, cx, h + 2, fz);
+  gableRoof(cx, fz, 12, d * 0.8, h + 4, 3, 0x6c5b7b, 0);
+  W.cyl(1.6, 1.6, 0.3, 0xffffff, cx, h + 2.4, fz + d * 0.4 + 0.1, 20);
+  const clk = W.list[W.list.length - 1]; clk.translate(-cx, -(h + 2.4), -(fz + d * 0.4 + 0.1)); clk.rotateX(Math.PI / 2); clk.translate(cx, h + 2.4, fz + d * 0.4 + 0.2);
+  W.box(0.12, 1.1, 0.1, 0x222222, cx, h + 2.7, fz + d * 0.4 + 0.4); W.box(0.8, 0.12, 0.1, 0x222222, cx + 0.35, h + 2.4, fz + d * 0.4 + 0.4);
+  windowsOnBox(cx, fz, w, d, 0.6, h - 1.2, 2, 8, 0);
+  W.box(5, 3.6, 0.3, 0x2a6f97, cx, 1.8, fz + d / 2 + 0.1);
+  W.box(7, 0.3, 3, 0xd9d4cc, cx, 3.8, fz + d / 2 + 1.4);
+  for (const sx of [-1, 1]) W.cyl(0.18, 0.18, 3.8, 0xffffff, cx + sx * 3.2, 1.9, fz + d / 2 + 2.6, 8);
+  W.cyl(0.1, 0.1, 12, 0xdddddd, cx + 16, 6, fz + d / 2 + 4, 6); W.box(2.6, 1.6, 0.05, 0x2fb5ff, cx + 17.4, 11, fz + d / 2 + 4);
+  // playground
+  W.box(3, 2.6, 0.3, 0xffd21a, cx - 14, 1.3, cz - 17); W.add(at(new THREE.BoxGeometry(1.4, 0.15, 5), cx - 14, 1.4, cz - 19.6, 0, -0.5), 0xff4f9a);
+  for (const sx of [-1, 1]) W.cyl(0.12, 0.12, 4, 0x2fb5ff, cx + 8 + sx * 3, 2, cz - 18, 6);
+  W.box(6.4, 0.2, 0.2, 0x2fb5ff, cx + 8, 4, cz - 18);
+  box(cx - w / 2, cx + w / 2, fz - d / 2, fz + d / 2, h + 6); circle(cx + 16, fz + d / 2 + 4, 0.3, 12);
+  spots.school = { door: [cx, fz + d / 2 + 4], stop: [cx, cz + 35 - 3] };
+}
+function busStop(x, z, ry) {
+  const c = Math.cos(ry), s = Math.sin(ry), fx = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
+  let p = fx(0, -1.3); W.box(4, 0.15, 1.8, 0x2fb5ff, p[0], 2.8, p[1], ry);
+  p = fx(0, -2); W.box(4, 2.6, 0.1, 0xbfe6ff, p[0], 1.4, p[1], ry);
+  for (const sx of [-1.9, 1.9]) { p = fx(sx, -1.3); W.cyl(0.07, 0.07, 2.8, 0x8a93a8, p[0], 1.4, p[1], 6); }
+  p = fx(0, -1.6); W.box(3, 0.15, 0.6, 0xb5651d, p[0], 0.55, p[1], ry);
+  p = fx(2.6, -0.2); W.cyl(0.06, 0.06, 2.6, 0x8a93a8, p[0], 1.3, p[1], 6); W.box(0.7, 0.7, 0.08, 0xffd21a, p[0], 2.6, p[1], ry);
+  spots.busStops.push({ x, z, ry, wait: fx(0, -1.2), stop: fx(0, 3.2) });
 }
 function carWash(groups) {
   const x0 = -48, x1 = -22, z = -22, h = 6;

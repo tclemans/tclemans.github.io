@@ -1,17 +1,18 @@
 # Vroom Island source
 
-`../game.js` is built from these files (three.js r186 is bundled in, so the game needs no internet).
+`../index.html` is the whole game in one file: these sources are bundled (with three.js r186 inside, so the game needs no internet) and inlined into the page.
 
 To rebuild after editing:
 
 ```
 npm i three@0.186.1 esbuild@0.25.0
-npx esbuild main.js --bundle --minify --format=esm --target=es2020 --outfile=../game.js
+npx esbuild main.js --bundle --minify --format=esm --target=es2020 --outfile=game.js
+node pack.js site ../index.html
 ```
 
-`index.template.html` is the page with markers for the fonts and offline script; `../index.html` is the same page with those filled in for this site.
+`pack.js` reads `index.template.html` and `game.js` (edit the paths at its top if you build somewhere else) and fills the markers: the site's shared fonts and offline script for `site`, or an inlined font and icon for a fully standalone `artifact` file.
 
-- `main.js`: game loop, driving physics, race, power-ups, play-time limit, menus
-- `world.js`: the island layout, ramps, buildings, track and collectible spots
-- `cars.js`: the nine cars and five animal drivers, built from shapes in code
+- `main.js`: game loop, driving physics, lighting and day/night, car jobs, race, power-ups, play-time limit, menus
+- `world.js`: the island layout, ramps, buildings, school, bus stops, track and collectible spots
+- `cars.js`: the nine cars and six animal drivers, built from shapes in code
 - `audio.js`: sound effects, engine, music and the talking voice

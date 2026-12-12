@@ -49,6 +49,8 @@ export const S = {
   beep(hi) { tone(hi ? 880 : 440, hi ? 0.5 : 0.25, 'square', 0.1); },
   cheer() { noise(1.4, 'bandpass', 1400, 0.22, 2200); [0, 4, 7, 12, 7, 12, 16].forEach((n, i) => tone(N(72 + n), 0.18, 'square', 0.07, 0, i * 0.11)); },
   ring() { [0, 7, 12, 19].forEach((n, i) => tone(N(76 + n), 0.25, 'sine', 0.15, 0, i * 0.05)); },
+  skid() { noise(0.3, 'bandpass', 2400, 0.06, 1800); },
+  firework() { noise(0.6, 'lowpass', 1800, 0.25, 200); [0, 1, 2, 3].forEach(i => noise(0.08, 'highpass', 3000, 0.08, 0, 0.15 + i * 0.09)); },
   click() { tone(660, 0.06, 'triangle', 0.12); },
   wash() { noise(0.4, 'bandpass', 900, 0.12, 1800); },
   honk(kind) {
