@@ -13,9 +13,11 @@ if (mode === 'artifact') {
   swap('url(baloo2.woff2)', `url(data:font/woff2;base64,${font})`);
   swap('<link rel="icon" href="icon.svg">', `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(icon)}">`);
   swap('<!--OFFLINE-->', '');
+  swap('<!--PLAYTIME-->', '<script>\n' + fs.readFileSync(path.join(HERE, '../../../assets/playtime.js'), 'utf8').replace(/<\/script/gi, '<\\/script') + '\n</script>');
 } else {
   html = html.replace(/<!--FONTS-->[\s\S]*?<!--\/FONTS-->/, '<link rel="stylesheet" href="../../assets/fonts/fonts.css">');
   swap('<!--OFFLINE-->', '<script src="../../assets/offline.js"></script>');
+  swap('<!--PLAYTIME-->', '<script src="../../assets/playtime.js"></script>');
 }
 swap('<script type="module" src="game.js"></script>', '<script type="module">\n' + js + '\n</script>');
 fs.writeFileSync(out, html);
