@@ -16,7 +16,7 @@ const TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in windo
 
 // ================= Saved settings =================
 const KEY = 'vroom-island-v1';
-const DEF = { car: 'racer', paint: -1, driver: 'puppy', stars: 0, golden: [], limit: 15, rest: 60, xmas: 'december', steer: 'point', sound: true, music: true, voice: true, used: 0, restUntil: 0, races: 0, trophies: [0, 0, 0], sky: 'cycle', jobs: true, gfx: 'auto' };
+const DEF = { car: 'racer', paint: -1, driver: 'puppy', stars: 0, golden: [], limit: 15, rest: 60, xmas: 'december', steer: TOUCH ? 'easy' : 'point', sound: true, music: true, voice: true, used: 0, restUntil: 0, races: 0, trophies: [0, 0, 0], sky: 'cycle', jobs: true, gfx: 'auto' };
 let ST = { ...DEF };
 try { Object.assign(ST, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
 let saveT = 0;
@@ -465,6 +465,23 @@ const traffic = [];
   scene.add(c.root);
   traffic.push({ car: c, loop: LOOPS[li], s: LOOPS[li].total * f, v: 0, ox: 0, oz: 0, ovx: 0, ovz: 0, y: 0, vy: 0, spin: 0, spinV: 0, hold: 0, x: 0, z: 0, yaw: 0, grounded: true, air: 0, pitch: 0, roll: 0, yawRate: 0 });
 });
+// points along every road loop, for putting a stuck car back on the road
+let ROADPTS = null;
+function nearestRoad(x, z) {
+  if (!ROADPTS) { ROADPTS = []; for (const lp of LOOPS) for (let s = 0; s < lp.total; s += 3) ROADPTS.push(loopSample(lp, s)); }
+  let best = null, bd = 1e18;
+  for (const q of ROADPTS) { const d = (q[0] - x) ** 2 + (q[1] - z) ** 2; if (d < bd) { bd = d; best = q; } }
+  return best;
+}
+function unstick() {
+  if (state !== 'play' || R.st === 'count') return;
+  const q = nearestRoad(P.x, P.z); if (!q) return;
+  const yaw = Math.cos(q[2] - P.yaw) >= 0 ? q[2] : q[2] + Math.PI; // keep roughly the way the car was facing
+  Object.assign(P, { x: q[0], z: q[1], y: WD.groundAt(q[0], q[1]) + 0.3, yaw, speed: 0, vy: 0, kx: 0, kz: 0, pitch: 0, roll: 0, yawRate: 0, trick: null, air: 0 });
+  camYaw = yaw; stuckT = 0; $('btnFix').classList.remove('hint');
+  puff(P.x, P.y + 0.5, P.z, 0xffffff, 12, 3, 0.8); S.whoosh(); say('Back on the road!', true);
+}
+let stuckT = 0;
 function loopSample(lp, s) {
   s = ((s % lp.total) + lp.total) % lp.total;
   let lo = 0, hi = lp.pts.length - 1;
@@ -581,7 +598,17 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { IN.keys[e.code] = false; });
 function press(el, fn) { el.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); initAudio(); el.classList.add('down'); fn(); }); const up = () => el.classList.remove('down'); el.addEventListener('pointerup', up); el.addEventListener('pointerleave', up); }
 press($('btnHop'), () => hop());
+// Easy buttons: the car drives by itself, big left and right arrows turn it
+function holdKey(el, k) {
+  const on = e => { e.stopPropagation(); e.preventDefault(); initAudio(); IN[k] = true; el.classList.add('down'); };
+  const off = () => { IN[k] = false; el.classList.remove('down'); };
+  el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointerleave', off); el.addEventListener('pointercancel', off);
+}
+holdKey($('btnL'), 'eL'); holdKey($('btnR'), 'eR');
+function setEasy() { document.body.classList.toggle('easy', ST.steer === 'easy'); }
+setEasy();
 press($('btnHonk'), () => honk());
+press($('btnFix'), () => unstick());
 
 // ================= HUD helpers =================
 const popsEl = $('pops'), toastEl = $('toast');
@@ -772,24 +799,65 @@ function bumpCars(dt) {
 
 // ================= Player update =================
 let camYaw = START.yaw, camY = 6, shake = 0;
+// ================= Game controller (Xbox and similar) =================
+// Right trigger drives, left trigger reverses, left stick or d-pad steers, A jumps, B honks,
+// Y puts the car back on the road, Start or A starts from the menu.
+const PAD = { prev: [], on: false };
+addEventListener('gamepadconnected', () => { if (!PAD.on) { PAD.on = true; toast('Controller ready!', 'Right trigger to drive, A to jump', 2400); } });
+function padState() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const g = [...pads].find(p => p && p.connected); if (!g) return null;
+  const b = i => g.buttons[i] ? g.buttons[i].value || (g.buttons[i].pressed ? 1 : 0) : 0;
+  const ax = Math.abs(g.axes[0] || 0) > 0.15 ? g.axes[0] : 0;
+  const thr = b(7) - b(6) || ((g.axes[1] || 0) < -0.5 ? 1 : (g.axes[1] || 0) > 0.6 ? -1 : 0) || (b(12) - b(13));
+  return { thr, steer: clamp(-ax * 1.2 + b(14) - b(15), -1, 1) };
+}
+function padButtons() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const g = [...pads].find(p => p && p.connected); if (!g) return;
+  const now = g.buttons.map(x => x.pressed), was = PAD.prev, hit = i => now[i] && !was[i];
+  if (now.some(Boolean)) initAudio();
+  if (state === 'play') {
+    if (hit(0)) hop(); if (hit(1) || hit(2)) honk(); if (hit(3)) unstick();
+    if (hit(9)) $('carBtn').click();
+  } else if (state === 'menu') {
+    const ax = g.axes[0] || 0, wasAx = PAD.ax || 0;
+    if (hit(14) || (ax < -0.6 && wasAx >= -0.6)) $('prevCar').click();
+    if (hit(15) || (ax > 0.6 && wasAx <= 0.6)) $('nextCar').click();
+    if (hit(0) || hit(9)) $('go').click();
+    PAD.ax = ax;
+  }
+  PAD.prev = now;
+}
 function updatePlayer(dt) {
   const M = car.M;
   // --- input ---
   let thr = 0, steerTo = null, steer = 0;
   const K = IN.keys, kUp = K.ArrowUp || K.KeyW, kDn = K.ArrowDown || K.KeyS, kL = K.ArrowLeft || K.KeyA, kR = K.ArrowRight || K.KeyD;
   const locked = R.st === 'count';
+  const easy = ST.steer === 'easy';
+  if (easy && !(kUp || kDn || kL || kR) && state === 'play') {
+    thr = 0.8; steer = (IN.eL ? 1 : 0) - (IN.eR ? 1 : 0);
+  }
   if (kUp || kDn || kL || kR) { thr = kUp ? 1 : kDn ? -1 : 0; steer = (kL ? 1 : 0) - (kR ? 1 : 0); }
   else if (IN.joy) {
     const mag = Math.min(1, Math.hypot(IN.jx, IN.jy));
     if (mag > 0.18) {
-      if (ST.steer === 'point') {
+      if (ST.steer !== 'classic') {
         const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -fz, rz = fx;
         const wx = fx * IN.jy + rx * IN.jx, wz = fz * IN.jy + rz * IN.jx;
         steerTo = Math.atan2(wx, wz); thr = Math.min(1, (mag - 0.18) / 0.6 + 0.35);
       } else { steer = clamp(-IN.jx * 1.4, -1, 1); thr = clamp(IN.jy * 1.4, -1, 1); }
     }
   }
+  // controller
+  const gp = padState();
+  if (gp && !(kUp || kDn || kL || kR || IN.joy)) { thr = gp.thr; steer = gp.steer; }
   if (locked) { thr = 0; steer = 0; steerTo = null; }
+  // if the car is pushing but not moving for a few seconds, the fix-it button wiggles
+  if (Math.abs(thr) > 0.3 && Math.abs(P.speed) < 1.2 && P.grounded) stuckT += dt; else stuckT = Math.max(0, stuckT - dt * 2);
+  if (P.inWater && Math.abs(P.speed) < 2) stuckT += dt;
+  $('btnFix').classList.toggle('hint', stuckT > 3);
   // --- steering ---
   const grip = P.grounded ? clamp(0.45 + Math.abs(P.speed) / 9, 0, 1) : 0.3;
   const TURN = 2.5 * (P.scale > 1.3 ? 0.8 : 1);
@@ -802,7 +870,7 @@ function updatePlayer(dt) {
   P.yawRate = damp(P.yawRate, yr, 10, dt); P.yaw += P.yawRate * dt;
   // --- speed ---
   P.inWater = P.y < -0.6;
-  let maxS = 24 * M.speed * (P.scale > 1.3 ? 1.1 : 1);
+  let maxS = 24 * M.speed * (P.scale > 1.3 ? 1.1 : 1) * (ST.steer === 'easy' ? 0.72 : 1);
   if (P.boost > 0) maxS = 40;
   if (P.inWater) maxS *= 0.45;
   if (P.grounded) {
@@ -1009,33 +1077,28 @@ function drawMap(t) {
 }
 
 // ================= Play time limit =================
+// Uses the play-time limit shared by all the kids' games (assets/playtime.js), so time counts across
+// games and the same countdown pill shows here. One-time move of this game's old limit into it.
 let state = 'menu';
-let warned = false;
-function limitMs() { return ST.limit > 0 ? ST.limit * 60000 : Infinity; }
-function restLen() { if (ST.rest === 'tomorrow') { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(6, 0, 0, 0); return d - Date.now(); } return ST.rest * 60000; }
-function checkRest() {
-  if (ST.restUntil && Date.now() < ST.restUntil) { showRest(); return true; }
-  if (ST.restUntil && Date.now() >= ST.restUntil) { ST.restUntil = 0; ST.used = 0; save(); }
-  return false;
-}
+const PT = window.PlayTime;
+try {
+  if (PT && !localStorage.getItem('kidsPlayTime.v1') && ST.limit > 0) localStorage.setItem('kidsPlayTime.v1', JSON.stringify({ limit: ST.limit, rest: ST.rest === 'tomorrow' ? 'day' : ST.rest, used: 0, last: 0, lock: null }));
+} catch (e) { }
+function checkRest() { if (PT && PT.locked()) { showRest(); return true; } return false; }
 function showRest() {
   state = 'rest'; suspend(true);
   $('rest').className = 'on'; $('menu').className = ''; $('hud').className = '';
-  const d = new Date(ST.restUntil);
-  $('restUntil').textContent = 'Resting until ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (d.toDateString() !== new Date().toDateString() ? ' tomorrow' : '') + '.';
+  $('restUntil').textContent = PT ? PT.restLine() : '';
   $('restCar').textContent = MODELS[ST.car].name;
 }
-function tickTime(dt) {
-  if (state !== 'play' || ST.limit <= 0) return;
-  ST.used += dt * 1000;
-  const left = limitMs() - ST.used;
-  if (left < 60000 && !warned) { warned = true; toast('One more minute!', 'Then your car needs a rest', 2600); say('One more minute, then time to park!', true); }
-  if (left <= 0) {
-    ST.restUntil = Date.now() + restLen(); save();
-    say('Time to rest! Great driving!', true);
-    setTimeout(showRest, 300);
-    state = 'resting';
-  }
+function tickTime() { }
+if (PT) {
+  $('ptSlot').appendChild(PT.badge());
+  PT.init({
+    onWarn() { toast('One more minute!', 'Then your car needs a rest', 2600); say('One more minute, then time to park!', true); },
+    onUp() { if (state === 'rest') return; say('Time to rest! Great driving!', true); state = 'resting'; setTimeout(showRest, 600); },
+    onUnlock() { location.reload(); },
+  });
 }
 
 // ================= Menus =================
@@ -1093,7 +1156,11 @@ function holdButton(el, fn, ms = 1500) {
   el.addEventListener('click', e => { e.stopPropagation(); if (!done) toast('Grown-ups: press and hold', '', 1300); });
 }
 let prevState = 'menu';
-function openGrown() { prevState = state === 'rest' ? 'rest' : state; if (state === 'play') state = 'paused'; renderGrown(); $('grown').className = 'on'; }
+function openGrown() {
+  const open = () => { prevState = state === 'rest' ? 'rest' : state; if (state === 'play') state = 'paused'; renderGrown(); $('grown').className = 'on'; };
+  if (PT && state === 'rest') { PT.gate(() => PT.openPanel(() => { if (!checkRest()) { $('rest').className = ''; suspend(false); showMenu(); } })); return; }
+  PT ? PT.gate(open) : open();
+}
 holdButton($('gear'), openGrown); holdButton($('gear2'), openGrown); holdButton($('restHold'), openGrown, 2000);
 $('grownClose').onclick = () => {
   $('grown').className = ''; save();
@@ -1103,25 +1170,24 @@ $('grownClose').onclick = () => {
 };
 let needReload = false;
 const OPTS = [
-  { k: 'add', label: 'Add time to this session', opts: [['+5 min', 5], ['+10 min', 10], ['+15 min', 15], ['Start fresh', 0]], act: true },
-  { k: 'limit', label: 'Play-time limit', opts: [['Off', 0], ['5 min', 5], ['10 min', 10], ['15 min', 15], ['20 min', 20], ['30 min', 30], ['45 min', 45], ['60 min', 60]] },
-  { k: 'rest', label: 'When time is up, rest for', opts: [['30 min', 30], ['1 hour', 60], ['2 hours', 120], ['Until tomorrow', 'tomorrow']] },
-  { k: 'steer', label: 'Steering', opts: [['Point where to go (easiest)', 'point'], ['Classic stick', 'classic']] },
+  { k: 'jobs', label: 'Car jobs: deliver presents, fires, ice cream, bus (turn off for free driving)', opts: [['On', true], ['Off', false]] },
+  { k: 'steer', label: 'Steering', opts: [['Easy buttons (little kids)', 'easy'], ['Point where to go', 'point'], ['Classic stick', 'classic']] },
   { k: 'xmas', label: 'Christmas theme', opts: [['All of December', 'december'], ['Always on', 'always'], ['Off', 'off']], reload: true },
   { k: 'sound', label: 'Sounds', opts: [['On', true], ['Off', false]] },
   { k: 'music', label: 'Music', opts: [['On', true], ['Off', false]] },
   { k: 'voice', label: 'Talking voice', opts: [['On', true], ['Off', false]] },
-  { k: 'jobs', label: 'Car jobs (fires, ice cream, bus stops)', opts: [['On', true], ['Off', false]] },
   { k: 'sky', label: 'Time of day', opts: [['Day and night', 'cycle'], ['Always day', 'day'], ['Always night', 'night']] },
   { k: 'gfx', label: 'Graphics', opts: [['Automatic', 'auto'], ['Best', 'best'], ['Fast (older phones)', 'fast']], reload: true },
   { k: 'reset', label: 'Progress', opts: [['Clear stars and golden stars', 1]], act: true },
 ];
 function renderGrown() {
   const body = $('grownBody'); body.innerHTML = '';
-  const left = ST.limit > 0 ? Math.max(0, Math.ceil((limitMs() - ST.used) / 60000)) : null;
-  const info = document.createElement('p'); info.className = 'info';
-  info.textContent = ST.restUntil && Date.now() < ST.restUntil ? 'Resting now. Add time or start fresh to play again.' : left === null ? 'No play-time limit is set.' : `About ${left} min of play left in this session.`;
-  body.appendChild(info);
+  if (PT) {
+    const h = document.createElement('h3'); h.textContent = 'Play time (shared with the other games)'; body.appendChild(h);
+    const ms = PT.left(), info = document.createElement('p'); info.className = 'info';
+    info.textContent = ms === null ? 'No play-time limit is set.' : `About ${Math.max(1, Math.ceil(ms / 60000))} min of play left.`;
+    body.appendChild(info); body.appendChild(PT.controls(() => renderGrown()));
+  }
   for (const o of OPTS) {
     const h = document.createElement('h3'); h.textContent = o.label; body.appendChild(h);
     const row = document.createElement('div'); row.className = 'row';
@@ -1130,12 +1196,10 @@ function renderGrown() {
       if (!o.act && ST[o.k] === v) b.className = 'sel';
       b.onclick = () => {
         S.click();
-        if (o.k === 'add') { if (v === 0) ST.used = 0; else ST.used = Math.max(0, ST.used - v * 60000); ST.restUntil = 0; warned = false; }
-        else if (o.k === 'reset') { ST.stars = 0; ST.golden = []; golden.forEach(g => { g.found = false; g.grp.visible = true; }); setStars(); setGold(); }
+        if (o.k === 'reset') { ST.stars = 0; ST.golden = []; golden.forEach(g => { g.found = false; g.grp.visible = true; }); setStars(); setGold(); }
         else {
-          ST[o.k] = v; if (o.reload) needReload = true;
+          ST[o.k] = v; if (o.k === 'steer') setEasy(); if (o.reload) needReload = true;
           if (o.k === 'sound') setSound(v); if (o.k === 'music') setMusic(v); if (o.k === 'voice') AU.voice = v;
-          if (o.k === 'limit') warned = false;
           if (o.k === 'jobs') { if (v) newJob(); else clearJob(); }
         }
         save(); renderGrown();
@@ -1210,6 +1274,7 @@ function frame(now) {
     p.needsUpdate = true;
     snow.position.set(camera.position.x, camera.position.y - 25, camera.position.z);
   }
+  padButtons(); document.body.classList.toggle('playing', state === 'play' || state === 'paused');
   T_U.value = T; skyUpdate(dt); skyFollow();
   updateFriends(dt); updateDucks(T); updateRobber(dt);
   if (state === 'play') { updateJob(dt); fireworks(dt); }
@@ -1539,6 +1604,67 @@ const arrow = (() => {
   const g = new THREE.ExtrudeGeometry(s, { depth: 0.25, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.center();
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffd21a })); m.rotation.order = 'YXZ'; m.rotation.x = 0.6; m.scale.setScalar(0.95); m.visible = false; scene.add(m); return m;
 })();
+// breadcrumb trail of glowing dots along the roads to the job, so little kids can follow it
+const ROADNET = (() => {
+  const L = WD.LINES, segs = [], key = (x, z) => x + ',' + z, adj = new Map();
+  const link = (a, b) => { segs.push([a, b]); for (const [p, q] of [[a, b], [b, a]]) { const k = key(...p); if (!adj.has(k)) adj.set(k, { p, n: [] }); adj.get(k).n.push(q); } };
+  for (const l of L) for (let i = 0; i < L.length - 1; i++) { link([L[i], l], [L[i + 1], l]); link([l, L[i]], [l, L[i + 1]]); }
+  link([0, 0], [120, 0]); link([120, 0], [240, 0]); link([0, 0], [0, 120]); link([0, 120], [0, 240]);
+  return { segs, adj, key };
+})();
+function projRoad(x, z) {
+  let best = null, bd = 1e18;
+  for (const [a, b] of ROADNET.segs) {
+    const dx = b[0] - a[0], dz = b[1] - a[1], t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz), 0, 1);
+    const qx = a[0] + dx * t, qz = a[1] + dz * t, d = (qx - x) ** 2 + (qz - z) ** 2;
+    if (d < bd) { bd = d; best = { q: [qx, qz], a, b, d: Math.sqrt(d) }; }
+  }
+  return best;
+}
+function roadPath(x0, z0, x1, z1) {
+  const A = projRoad(x0, z0), B = projRoad(x1, z1), pts = [[x0, z0]];
+  const direct = Math.hypot(x1 - x0, z1 - z0);
+  if (A.d + B.d > direct * 0.9 || (A.a === B.a && A.b === B.b)) { if (A.d < direct * 0.5 && A.a === B.a) pts.push(A.q, B.q); pts.push([x1, z1]); return pts; }
+  // Dijkstra over intersections, starting from both ends of the car's road piece
+  const { adj, key } = ROADNET, dist = new Map(), prev = new Map(), open = [];
+  const d0 = (p) => Math.hypot(p[0] - A.q[0], p[1] - A.q[1]);
+  for (const p of [A.a, A.b]) { dist.set(key(...p), d0(p)); open.push(p); }
+  const goal = new Set([key(...B.a), key(...B.b)]);
+  while (open.length) {
+    open.sort((p, q) => dist.get(key(...p)) - dist.get(key(...q)));
+    const p = open.shift(), kp = key(...p), dp = dist.get(kp);
+    for (const q of adj.get(kp).n) { const kq = key(...q), nd = dp + Math.hypot(q[0] - p[0], q[1] - p[1]); if (nd < (dist.get(kq) ?? 1e18)) { dist.set(kq, nd); prev.set(kq, p); open.push(q); } }
+  }
+  let end = null, ed = 1e18;
+  for (const p of [B.a, B.b]) { const d = (dist.get(key(...p)) ?? 1e18) + Math.hypot(p[0] - B.q[0], p[1] - B.q[1]); if (d < ed) { ed = d; end = p; } }
+  const chain = []; for (let p = end; p; p = prev.get(key(...p))) chain.unshift(p);
+  pts.push(A.q, ...chain, B.q, [x1, z1]); return pts;
+}
+const TRAIL_N = 40, TRAIL_GAP = 4.5;
+const trail = (() => {
+  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x3ff2ff).multiplyScalar(2.4) }); glowMark(mat, '1.8');
+  const m = new THREE.InstancedMesh(new THREE.SphereGeometry(0.6, 14, 10), mat, TRAIL_N); m.frustumCulled = false; m.count = 0; scene.add(m); return { m, pts: null, t: 0 };
+})();
+const _tm = new THREE.Matrix4(), _tv = new THREE.Vector3(), _tq = new THREE.Quaternion(), _ts = new THREE.Vector3();
+function updateTrail(tg) {
+  if (!tg) { trail.m.count = 0; trail.pts = null; return; }
+  const now = performance.now(), moved = !trail.pts || Math.hypot(trail.tg[0] - tg[0], trail.tg[1] - tg[1]) > 2;
+  if (moved || now > trail.t) { trail.t = now + 300; trail.tg = [tg[0], tg[1]]; trail.pts = roadPath(P.x, P.z, tg[0], tg[1]); }
+  const pts = trail.pts; let n = 0, carry = 5; // first dot a little ahead of the car
+  for (let i = 0; i < pts.length - 1 && n < TRAIL_N; i++) {
+    const a = pts[i], b = pts[i + 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let s = carry;
+    for (; s < len && n < TRAIL_N; s += TRAIL_GAP) {
+      const x = a[0] + (b[0] - a[0]) * s / len, z = a[1] + (b[1] - a[1]) * s / len;
+      if (Math.hypot(x - tg[0], z - tg[1]) < 6) { s = len; break; }
+      const wave = 1 + 0.45 * Math.max(0, Math.sin(T * 7 - n * 0.55)), fade = clamp(n / 3, 0.45, 1);
+      _ts.setScalar(wave * fade); _tv.set(x, WD.groundAt(x, z) + 0.75 + Math.sin(T * 4 + n) * 0.08, z);
+      trail.m.setMatrixAt(n++, _tm.compose(_tv, _tq, _ts));
+    }
+    carry = s - len;
+  }
+  trail.m.count = n; trail.m.instanceMatrix.needsUpdate = true;
+}
 const _af = frame;
 function frame2(now) { // wrap to place the arrow before rendering
   let tg = null;
@@ -1546,6 +1672,7 @@ function frame2(now) { // wrap to place the arrow before rendering
   else if (state === 'play' && J.kind && ST.jobs && R.st === 'idle' && Math.hypot(J.target.x - P.x, J.target.z - P.z) > 14 && !(J.target.live && robber.gone > 0)) tg = [J.target.x, J.target.z];
   if (tg) { arrow.visible = true; arrow.position.set(P.x, P.y + 3.6 * P.scale + Math.sin(T * 4) * 0.15, P.z); arrow.rotation.y = Math.atan2(tg[0] - P.x, tg[1] - P.z) + Math.PI; }
   else arrow.visible = false;
+  updateTrail(R.st !== 'run' && tg ? tg : null);
   car.blob.position.y = WD.groundAt(P.x, P.z) - P.y + 0.04; car.blob.material.opacity = clamp(1 - (P.y - WD.groundAt(P.x, P.z)) / 8, 0.2, 1);
 }
 
@@ -1557,4 +1684,4 @@ $('loading').remove();
 booted = true; attachHeadlights(); skyUpdate(0); bakeEnv();
 if (!checkRest()) showMenu();
 requestAnimationFrame(frame);
-window.__game = { info: () => JSON.stringify({ ...renderer.info.render, q: Q.level, fx: FX }), fx: (ao, bl) => { if (aoPass) aoPass.enabled = ao; if (bloomPass) bloomPass.enabled = bl; }, bloomPass: () => bloomPass, P, ST, R, startRace, state: () => state, golden, setPlayer: (x, z, yaw) => { Object.assign(P, { x, z, yaw, y: WD.groundAt(x, z), speed: 0 }); camYaw = yaw; }, IN, hop, arrow: () => arrow.visible + " " + arrow.position.y.toFixed(1) + " P " + P.y.toFixed(1) + " st " + state, J: () => J, newJob: () => newJob(), setCar: (id) => { ST.car = id; setPlayerCar(); }, orbit: (a, r, h, ly = 0.6) => { ORB = { a, r, h, ly }; } };
+window.__game = { info: () => JSON.stringify({ ...renderer.info.render, q: Q.level, fx: FX }), fx: (ao, bl) => { if (aoPass) aoPass.enabled = ao; if (bloomPass) bloomPass.enabled = bl; }, bloomPass: () => bloomPass, P, ST, R, startRace, state: () => state, golden, setPlayer: (x, z, yaw) => { Object.assign(P, { x, z, yaw, y: WD.groundAt(x, z), speed: 0 }); camYaw = yaw; }, IN, hop, unstick, stuck: () => stuckT, roadPath, trailPts: () => trail.pts, arrow: () => arrow.visible + " " + arrow.position.y.toFixed(1) + " P " + P.y.toFixed(1) + " st " + state, J: () => J, newJob: () => newJob(), setCar: (id) => { ST.car = id; setPlayerCar(); }, orbit: (a, r, h, ly = 0.6) => { ORB = { a, r, h, ly }; } };

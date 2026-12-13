@@ -5,7 +5,7 @@
  * counted only while a game is on screen, and it is shared: switching games or
  * reloading the page does not reset it. When time runs out the game is locked until
  * the rest is over or a grown-up unlocks it. Changing the limit, or giving more
- * time, needs a press-and-hold plus a multiplication question a young child won't know.
+ * time, needs a press-and-hold.
  *
  * Use from a game:
  *   PlayTime.init({onWarn, onUp, onUnlock})  start counting; onWarn at 1 minute left,
@@ -13,7 +13,7 @@
  *                                            onUnlock when play is allowed again
  *   PlayTime.locked()                        true while resting
  *   PlayTime.limit()                         minutes, 0 = off
- *   PlayTime.gate(fn)                        run fn after the grown-up question (skipped when no limit)
+ *   PlayTime.gate(fn)                        run fn (the press-and-hold is the grown-up check)
  *   PlayTime.controls()                      a settings block to put in a game's own grown-up panel
  *   PlayTime.openPanel(onClose, extra)       the grown-up panel: more time, limit and rest (extra: a game's own settings block, shown first)
  *   PlayTime.hold(el, fn)                    press and hold el for 1.2 seconds to run fn
@@ -148,10 +148,6 @@
     '.pt-note{font-size:14px;opacity:.75;line-height:1.35}' +
     '.pt-status{background:#fff3c4;border-radius:14px;padding:8px 12px;font-weight:600}' +
     '.pt-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}' +
-    '.pt-q{font-size:34px;font-weight:700;text-align:center}' +
-    '.pt-card input{font:inherit;font-size:30px;width:100%;text-align:center;padding:6px;border-radius:14px;border:3px solid #e0c9a6;background:#fff}' +
-    '.pt-shake{animation:ptshake .35s}' +
-    '@keyframes ptshake{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}' +
     '.pt-hold{position:relative}' +
     '.pt-hold.pt-on::after{content:"";position:absolute;inset:-5px;border-radius:inherit;border:5px solid var(--pt-accent,#ff8a2a);animation:ptring 1.2s linear;pointer-events:none}' +
     '@keyframes ptring{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}' +
@@ -199,28 +195,9 @@
     return left + (left === 1 ? ' minute' : ' minutes') + ' of play left this session.';
   }
 
-  /* ---------- grown-up question ---------- */
-  function gate(fn) {
-    var s = load();
-    if (!s.limit && !s.lock) { fn(); return; }
-    var a, b;
-    function ask() { a = 3 + Math.floor(Math.random() * 7); b = 6 + Math.floor(Math.random() * 4); }
-    ask();
-    var m = modal('<h2>Grown-ups only</h2><p class="pt-q" id="ptQ"></p>' +
-      '<input id="ptA" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="Answer">' +
-      '<div class="pt-row"><button class="pt-btn" id="ptX">Cancel</button><button class="pt-btn pt-go" id="ptOk" style="flex:1">OK</button></div>');
-    var q = m.querySelector('#ptQ'), inp = m.querySelector('#ptA');
-    q.textContent = a + ' × ' + b + ' = ?';
-    setTimeout(function () { inp.focus(); }, 50);
-    function check() {
-      if (parseInt(inp.value, 10) === a * b) { m.remove(); fn(); return; }
-      var c = m.querySelector('.pt-card'); c.classList.remove('pt-shake'); void c.offsetWidth; c.classList.add('pt-shake');
-      ask(); q.textContent = a + ' × ' + b + ' = ?'; inp.value = '';
-    }
-    m.querySelector('#ptOk').addEventListener('click', check);
-    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') check(); });
-    m.querySelector('#ptX').addEventListener('click', function () { m.remove(); });
-  }
+  /* ---------- grown-up gate ---------- */
+  /* The press-and-hold on the gear is the only check; gate just runs fn. Kept so games need no change. */
+  function gate(fn) { fn(); }
 
   /* ---------- settings ---------- */
   function controls(onChange) {
@@ -239,7 +216,7 @@
         '<p class="pt-status">' + statusLine() + '</p>' +
         '<p class="pt-note">Shared by Kitten Rescue and Dino Truck Smash on this device, and counts only while a game is on screen. ' +
         'The game finishes gently: a minute’s warning, then the kitten goes to bed or the dino parks the truck. ' +
-        'While a limit is on, these settings ask a grown-up question first.</p>';
+        'Press and hold the gear to open these settings.</p>';
     }
     box.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;

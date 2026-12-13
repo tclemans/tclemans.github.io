@@ -10,9 +10,9 @@ npx esbuild main.js --bundle --minify --format=esm --target=es2020 --outfile=gam
 node pack.js site ../index.html
 ```
 
-`pack.js` reads `index.template.html` and `game.js` (edit the paths at its top if you build somewhere else) and fills the markers: the site's shared fonts and offline script for `site`, or an inlined font and icon for a fully standalone `artifact` file.
+`pack.js` reads `index.template.html` and `game.js` (edit the paths at its top if you build somewhere else) and fills the markers: the site's shared fonts, offline and play-time scripts for `site`, or an inlined font and icon for a fully standalone `artifact` file.
 
-- `main.js`: game loop, driving physics, lighting and day/night, car jobs, race, power-ups, play-time limit, menus
+- `main.js`: game loop, driving physics, lighting and day/night, car jobs, race, power-ups, menus, touch and game-controller input; the play-time limit and countdown come from the site's shared `assets/playtime.js`
 - `world.js`: the island layout, ramps, buildings, school, bus stops, track and collectible spots
 - `cars.js`: the nine cars and six animal drivers, built from shapes in code
 - `loft.js`: smooth curved car bodies made from cross-sections
