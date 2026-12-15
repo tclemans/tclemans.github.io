@@ -382,6 +382,13 @@ body.xmas{background:#f4f9ff}
 #bg{z-index:-2}
 .slot{background:rgba(255,255,255,.85)}
 .rSay{background:rgba(255,255,255,.9);border-radius:18px;padding:6px 16px;box-shadow:0 4px 0 rgba(0,0,0,.08)}
+/* My Words */
+.lvl.mine .nm span{font-weight:600}
+.myCard .emo{font-size:clamp(58px,16vw,84px)}
+#panel textarea{user-select:text;-webkit-user-select:text;width:100%;box-sizing:border-box;font:inherit;font-size:18px;padding:10px 12px;border-radius:14px;border:2px solid #d9c3a5;background:#fffdf8;color:var(--ink);resize:vertical}
+.tiles.wait{opacity:.35;pointer-events:none}
+.tiles.many{gap:8px}.tiles.many .tile{width:clamp(48px,13.5vw,62px);height:clamp(52px,14.5vw,66px);font-size:clamp(32px,9vw,42px)}
+.slot.cover{transform:rotateY(90deg);transition:transform .25s}
 </style>
 </head>
 <body>
@@ -598,13 +605,19 @@ x:snowman|☃️|Build me out of snow and give me a carrot nose.
 x:mitten|🧤|Wear me to keep your hands warm.`;
 function parse(txt,kind){return txt.trim().split('\n').map(l=>{const x=l.startsWith('x:');const p=(x?l.slice(2):l).split('|');
   if(kind==='L')return{letter:p[0],word:p[1],pic:p[2],x};return{word:p[0],pic:p[1],riddle:p[2]||'',x}})}
-const POOLS=[parse(LETTERS,'L'),parse(SOUNDS),parse(LITTLE),parse(BIG),parse(SUPER)];
+const POOLS=[parse(LETTERS,'L'),parse(SOUNDS),parse(LITTLE),parse(BIG),parse(SUPER),[]];
+/* My Words: the grown-ups type the child's own spelling list in settings. Each word gets a sticker picked from its letters. */
+const MY=5,MY_MAX=40,MY_LEN=12;
+const MY_PICS=['🦄','🌈','🎈','🐳','🦋','🍩','🐙','🦊','🐼','🌻','🍓','🦖','🐝','🚁','🧁','🐬','🦉','🍉','🪁','🐞','🦒','🎠','🐠','🌵'];
+function myParse(txt){const ok=[],skip=[];new Set(String(txt||'').toLowerCase().split(/[\s,;]+/).filter(Boolean)).forEach(w=>{(/^[a-z]{2,}$/.test(w)&&w.length<=MY_LEN&&ok.length<MY_MAX?ok:skip).push(w)});return{ok,skip}}
+function myPool(){POOLS[MY]=S.settings.words.map(word=>{let h=0;for(const c of word)h=(h*31+c.charCodeAt(0))>>>0;const pics=MY_PICS.filter(e=>!POOLS.slice(0,MY).some(pl=>pl.some(w=>w.pic===e)));return{word,pic:pics[h%pics.length],my:true}});return POOLS[MY]}
 const LEVELS=[
   {id:'letters',name:'Letter Balloons',age:'Ages 2–3',c1:'#ff8fb6',c2:'#e5638f',ic:'A',say:'Letter Balloons! Pop the letter Pip asks for.'},
   {id:'sounds',name:'First Letters',age:'Ages 3–4',c1:'#ffb52a',c2:'#d98a00',ic:'b',say:'First Letters! What letter does the word start with?'},
   {id:'little',name:'Little Words',age:'Ages 4–5',c1:'#55c043',c2:'#35862a',pic:'🐱',say:'Little Words! Guess my riddle, then spell it.'},
   {id:'big',name:'Big Words',age:'Ages 5–6',c1:'#3d9be0',c2:'#2468a8',pic:'🐸',say:'Big Words! Guess, spell, and fix my silly spelling.'},
-  {id:'super',name:'Super Speller',age:'Ages 6–7',c1:'#a36be6',c2:'#6f3fb0',pic:'🚀',say:'Super Speller! The biggest words of all.'}
+  {id:'super',name:'Super Speller',age:'Ages 6–7',c1:'#a36be6',c2:'#6f3fb0',pic:'🚀',say:'Super Speller! The biggest words of all.'},
+  {id:'mine',name:'My Words',age:'Your spelling list',c1:'#ff7a59',c2:'#d4472b',pic:'📝',say:'My Words! Listen, then spell.'}
 ];
 const PRAISE=['Great job!','You did it!','Super spelling!','Wow, amazing!','Hooray!','Way to go!','Fantastic!','You are a spelling star!','Awesome!'];
 const NO_ART=['milk','corn','snow','candy','pizza','juice','gum','ice cream'];
@@ -612,12 +625,14 @@ const withArt=w=>NO_ART.includes(w)?w:(/^[aeiou]/.test(w)&&w!=='umbrella'?'an ':
 
 /* ---------- saved progress ---------- */
 const KEY='spellWithPip.v1';
-const DEF={stars:[0,0,0,0,0],stk:{},rounds:0,recent:[[],[],[],[],[]],settings:{kid:'',count:5,case:'auto',theme:'auto',voice:'pip',sound:true}};
+const DEF={stars:[0,0,0,0,0,0],stk:{},rounds:0,recent:[[],[],[],[],[],[]],settings:{kid:'',count:5,case:'auto',theme:'auto',voice:'pip',sound:true,words:[],help:'peek'}};
 let S=null;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 S=Object.assign(JSON.parse(JSON.stringify(DEF)),S||{});
 S.settings=Object.assign({},DEF.settings,S.settings||{});
+while(S.stars.length<6)S.stars.push(0);while(S.recent.length<6)S.recent.push([]);
 if(S.settings.voice===true)S.settings.voice='pip';if(S.settings.voice===false)S.settings.voice='off';delete S.settings.rate;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+myPool();
 let X=false;
 
 /* ---------- Pip ---------- */
@@ -719,6 +734,7 @@ const T={
   isRight:c=>`${L(c)} is right!`,findSilly:'Find the silly one.',found:'You found it!',whichGoes:'Which letter goes there?',tryL:c=>`Try ${L(c)}!`,
   hooray:'Hooray!',did:(verb,n,what)=>`You ${verb} ${n} ${what}!`,amazing:'You are amazing!',merry:'Merry Christmas!',
   hear:'Hi! I am Pip! Can you hear me?',bedSoon:`Great job! Now it's time for Pip to go to bed.`,timesUp:`Time's up! I'm getting sleepy. Can you tuck me into bed?`,
+  listen:'Listen carefully!',lookClose:'Look at the word. Can you remember it?',nowSpell:'Now spell it!',myWords:'My Words! Listen, then spell.',
   night:'Goodnight! Thank you for spelling with me. Sweet dreams!',oneMore:'One more minute, then Pip goes to bed!'
 };
 const HELLO_LINES=[`Hi! I'm Pip! Let's play with words!`,'Pick a game and we can spell together!','Tee hee! That tickles!','I love letters! Do you?','Ho ho ho! Merry Christmas!',`You're my best spelling buddy!`];
@@ -745,7 +761,7 @@ const packs=new Map(),bufs=new Map();
 function pack(n){if(!packs.has(n))packs.set(n,fetch(`voice/${n}.mp3`).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).catch(e=>{packs.delete(n);throw e}));return packs.get(n)}
 function clip(t){const k=key(t);if(!bufs.has(k)){const[n,o,l]=CLIPS.get(k);
   bufs.set(k,pack(n).then(b=>new Promise((ok,no)=>ctx().decodeAudioData(b.slice(o,o+l),ok,no))).catch(e=>{bufs.delete(k);throw e}))}return bufs.get(k)}
-const usePip=parts=>S.settings.voice==='pip'&&CLIPS&&ctx()&&parts.every(t=>CLIPS.has(key(t)));
+const usePip=parts=>S.settings.voice==='pip'&&CLIPS&&ctx()&&parts.some(t=>CLIPS.has(key(t)));
 function preload(parts){if(S.settings.voice==='pip'&&CLIPS&&ctx())parts.forEach(t=>{if(CLIPS.has(key(t)))clip(t).catch(()=>{})})}
 let voice=null;
 function pickVoice(){try{const vs=speechSynthesis.getVoices().filter(v=>/^en[-_]/i.test(v.lang));if(!vs.length)return;
@@ -764,13 +780,21 @@ function speak(parts,cb,box){
   const text=parts.map(t=>/[.,!?]$/.test(t)?t:t+'.').join(' ');
   if(S.settings.voice==='off'){setTalk(true);setTimeout(()=>{if(id===sayId)setTalk(false)},Math.min(600+text.length*60,2500));setTimeout(fin,Math.min(400+text.length*40,2600));return}
   if(usePip(parts)){
-    const loads=parts.map(clip);let i=0;setTalk(true);
+    const loads=parts.map(t=>CLIPS.has(key(t))?clip(t):null);let i=0;setTalk(true);
     const next=()=>{if(id!==sayId)return;if(i>=parts.length)return fin();
+      if(!loads[i]){utter(parts[i++],()=>{if(id===sayId){setTalk(true);setTimeout(next,90)}});return}
       loads[i++].then(b=>{if(id!==sayId)return;const a=ctx(),s=a.createBufferSource();s.buffer=b;s.connect(a.destination);src=s;
         s.onended=()=>setTimeout(next,90);s.start()}).catch(()=>{if(id===sayId)device(parts.slice(i-1).join(' '),id,fin)})};
     next();return}
   device(text,id,fin);
 }
+/* one line in the device voice inside a run of recorded clips (a word from the child's own list) */
+function utter(text,cb){let done=false;const go=()=>{if(!done){done=true;cb()}};
+  if(!('speechSynthesis' in window))return setTimeout(go,600);
+  try{const u=new SpeechSynthesisUtterance(forDevice(text));if(voice)u.voice=voice;u.lang=voice?voice.lang:'en-US';u.rate=.85;u.pitch=1.25;u.onend=go;u.onerror=go;
+    speechSynthesis.speak(u);setTimeout(go,1500+text.length*150)}catch(e){go()}}
+/* iPhones only let a page speak after a tap has spoken once */
+function primeDevice(){try{if('speechSynthesis' in window){const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}}catch(e){}}
 function device(text,id,fin){
   const est=800+text.length*75;
   if(!('speechSynthesis' in window)){setTimeout(fin,Math.min(est*.6,2600));return}
@@ -850,15 +874,17 @@ function applyTheme(){
 
 /* ---------- screens ---------- */
 function show(id){if(id!=='results')document.querySelectorAll('.conf').forEach(c=>c.remove());document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id));window.scrollTo(0,0);placeBadge(id);if(id==='home')renderHome();if(id==='book')renderBook()}
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
 function totalStars(){return S.stars.reduce((a,b)=>a+b,0)}
 function renderHome(){
   $('starN').textContent=totalStars();
   const up=S.settings.case==='upper';
-  $('levels').innerHTML=LEVELS.map((l,i)=>`<button class="lvl" data-lv="${i}" style="--c1:${l.c1};--c2:${l.c2};--d:${i*.6}s">
-    <span class="ic${l.pic?' emo':''}">${l.pic||(i===1&&!up?'b':l.ic)}</span><span class="nm"><b>${l.name}</b><span>${l.age}</span></span>
+  const k=S.settings.kid,n=S.settings.words.length;
+  $('levels').innerHTML=LEVELS.map((l,i)=>i===MY&&!n?'':`<button class="lvl${i===MY?' mine':''}" data-lv="${i}" style="--c1:${l.c1};--c2:${l.c2};--d:${i*.6}s">
+    <span class="ic${l.pic?' emo':''}">${l.pic||(i===1&&!up?'b':l.ic)}</span><span class="nm"><b>${i===MY&&k?esc(k)+"'s Words":l.name}</b><span>${i===MY?`${n} word${n>1?'s':''} from your list`:l.age}</span></span>
     <span class="st"><span class="emo">⭐</span>${S.stars[i]}</span></button>`).join('');
 }
-$('levels').addEventListener('click',e=>{const b=e.target.closest('.lvl');if(!b)return;ctx();if(timeUp)return bedtime();startRound(+b.dataset.lv)});
+$('levels').addEventListener('click',e=>{const b=e.target.closest('.lvl');if(!b)return;ctx();if(+b.dataset.lv===MY)primeDevice();if(timeUp)return bedtime();startRound(+b.dataset.lv)});
 const HELLOS=()=>[0,1,2,X?4:3,5].map(i=>HELLO_LINES[i]);
 let helloI=0;
 $('homePip').addEventListener('click',()=>{const t=HELLOS()[helloI++%5],k=S.settings.kid;$('homeBubble').textContent=k&&/^Hi!|buddy!$/.test(t)?t.replace(/^Hi!/,`Hi ${k}!`).replace(/buddy!$/,`buddy, ${k}!`):t;$('homeBubble').style.animation='none';void $('homeBubble').offsetWidth;$('homeBubble').style.animation='';pipAct('wave',$('homePip').parentNode,1800);speak(t,null,$('homePip').parentNode)});
@@ -887,7 +913,7 @@ function say(html,txt,cb){$('sayTxt').innerHTML=html;R.last=txt;speak(txt,cb)}
 function nextWord(){
   if(R.i>=R.list.length)return finish();
   R.w=R.list[R.i];R.miss=0;R.busy=false;renderDots();
-  [startLetter,startSounds,startRiddle,startRiddle,startRiddle][R.lv]();
+  [startLetter,startSounds,startRiddle,startRiddle,startRiddle,startMine][R.lv]();
 }
 $('spk').addEventListener('click',()=>{if(!R||R.busy)return;pipAct('wave');speak(R.last||[])});
 $('quit').addEventListener('click',()=>{hush();R=null;if(timeUp)return bedtime();show('home')});
@@ -997,6 +1023,22 @@ function celebrate(){
   speak(line,()=>wordDone(500));
 }
 
+/* My Words: hear the word (and peek at it, if the grown-ups chose that), then spell it */
+function startMine(){
+  const w=R.w,word=w.word,help=S.settings.help;R.pos=0;R.target=word;R.slotMiss=0;R.busy=true;
+  const tiles=shuffle([...word.split(''),...distractors(word,word.length>7?1:2)]);
+  $('stage').innerHTML=`<div class="picWrap"><div class="picCard myCard"><span class="emo">🔊</span><span class="cap">Tap to hear it</span></div></div>${slotsHTML(word,{ghost:help==='dots',shown:help==='peek'?word.split('').map(()=>1):null})}${tilesHTML(tiles)}`;
+  $('tiles').classList.toggle('many',tiles.length>9);
+  const go=()=>{if(!R||R.w!==w)return;R.busy=false;$('tiles').classList.remove('wait');$('slots').children[0].classList.add('next')};
+  if(help==='peek'){
+    $('tiles').classList.add('wait');
+    say(`Look at the word: <b>${esc(word)}</b>`,[T.lookClose,word,...spellOut(word),word],()=>setTimeout(()=>{if(!R||R.w!==w)return;
+      [...$('slots').children].forEach((s,i)=>setTimeout(()=>{s.classList.add('cover');setTimeout(()=>{s.innerHTML='';s.classList.remove('fill','cover')},250)},i*70));
+      setTimeout(()=>{if(!R||R.w!==w)return;go();say(`Now spell <b>${esc(word)}</b>!`,[T.nowSpell,word])},word.length*70+350)},900));
+  }else{$('tiles').classList.add('wait');say(`Listen! Spell the word.`,[T.listen,word,T.spellIt],go)}
+  R.last=[word];preload([T.nowSpell,...PRAISE]);
+}
+
 /* Pip's oops: Pip spells it with one wrong letter, the child finds and fixes it */
 function startOops(){
   const w=R.w,word=w.word,bad=rand(0,word.length-1);
@@ -1068,6 +1110,7 @@ $('bookBack').addEventListener('click',()=>show('home'));
 function renderBook(){
   const seen=new Set();let have=0,all=0;
   $('bookList').innerHTML=LEVELS.map((l,i)=>{
+    if(i===MY&&!POOLS[MY].length)return'';
     const items=POOLS[i].filter(w=>{if(seen.has(w.pic))return false;if(w.x&&!X&&!S.stk[w.pic])return false;seen.add(w.pic);return true});
     const got=items.filter(w=>S.stk[w.pic]).length;have+=got;all+=items.length;
     return`<div class="bookSec"><h3>${l.name}<span>${got} of ${items.length}</span></h3><div class="bgrid">${items.map(w=>S.stk[w.pic]
@@ -1087,10 +1130,18 @@ gear.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDe
 gear.addEventListener('contextmenu',e=>e.preventDefault());
 let resetArm=false;
 function seg(key,opts){return`<div class="seg">${opts.map(([v,l])=>`<button data-k="${key}" data-v="${v}" class="${String(S.settings[key])===String(v)?'on':''}">${l}</button>`).join('')}</div>`}
+function myNote(skip){const n=S.settings.words.length;return(n?`${n} word${n>1?'s':''} saved. Look for the ${esc(LEVELS[MY].name)} game on the home screen.`:'Separate words with commas, spaces or new lines.')+(skip&&skip.length?` Skipped: ${esc(skip.join(', '))} (letters only, up to ${MY_LEN} letters, up to ${MY_MAX} words).`:'')}
+function readWords(){const t=$('myw');if(!t)return;const{ok,skip}=myParse(t.value);
+  if(ok.join()!==S.settings.words.join()){S.settings.words=ok;S.recent[MY]=[];myPool();save()}$('mywInfo').innerHTML=myNote(skip);return skip}
+$('panel').addEventListener('change',e=>{if(e.target.id==='myw')readWords()});
 function openSettings(){
   resetArm=false;
   $('panel').innerHTML=`<h2>Grown-up settings</h2>
   <div><label class="l" for="nm">Child's name (Pip will cheer for them)</label><input id="nm" type="text" maxlength="16" value="${S.settings.kid.replace(/"/g,'&quot;')}" placeholder="Optional"></div>
+  <div><label class="l" for="myw">My Words: your child's spelling list</label><textarea id="myw" rows="4" placeholder="Type or paste words, like: the, said, because, friend" autocapitalize="none" autocomplete="off" spellcheck="false">${esc(S.settings.words.join(', '))}</textarea>
+    <p class="note" id="mywInfo">${myNote()}</p>
+    <label class="l">When spelling My Words</label>${seg('help',[['peek','Peek first'],['dots','Dotted letters'],['none','Just listen']])}
+    <p class="note">Peek first shows the word, then hides it. Pip reads these words in this device's voice.</p></div>
   <div><label class="l">Words per game</label>${seg('count',[[3,'3'],[5,'5'],[8,'8'],[10,'10']])}</div>
   <div><label class="l">Letters look like</label>${seg('case',[['auto','Auto'],['lower','abc'],['upper','ABC']])}<p class="note">Auto shows capitals in Letter Balloons and small letters in the word games.</p></div>
   <div><label class="l">Christmas theme</label>${seg('theme',[['auto','All of December'],['xmas','Always on'],['off','Off']])}</div>
@@ -1104,8 +1155,8 @@ function openSettings(){
 }
 $('panel').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const st=S.settings;
-  const nm=$('nm');if(nm)st.kid=nm.value.trim();
-  if(b.dataset.k){let v=b.dataset.v;v=v==='true'?true:v==='false'?false:isNaN(v)?v:+v;st[b.dataset.k]=v;if(b.dataset.k==='theme')applyTheme();openSettings()}
+  const nm=$('nm');if(nm)st.kid=nm.value.trim();readWords();
+  if(b.dataset.k){const tv=$('myw')&&$('myw').value,info=$('mywInfo')&&$('mywInfo').innerHTML;let v=b.dataset.v;v=v==='true'?true:v==='false'?false:isNaN(v)?v:+v;st[b.dataset.k]=v;if(b.dataset.k==='theme')applyTheme();openSettings();$('myw').value=tv;$('mywInfo').innerHTML=info}
   else if(b.id==='reset'){if(!resetArm){resetArm=true;b.textContent='Tap again to erase';return}const keep=S.settings;S=JSON.parse(JSON.stringify(DEF));S.settings=keep;save();openSettings()}
   else if(b.id==='testSnd'){unlock();const s=st.sound,v=st.voice;st.sound=true;if(v==='off')st.voice='pip';ding();speak(T.hear);st.sound=s;st.voice=v;$('sndInfo').textContent=(st.voice==='device'||!CLIPS?('speechSynthesis' in window?'Voice: '+(voice?voice.name:'default'):'No voice on this device'):'Voice: recorded')+' · Sound: '+(ac?ac.state:'not available');return}
   else if(b.id==='done'){save();$('settings').hidden=true;renderHome();return}
