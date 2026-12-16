@@ -33,3 +33,20 @@ footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);color:v
 .shots a{flex:none;scroll-snap-align:start;border-radius:10px;overflow:hidden;border:1px solid var(--line);line-height:0}
 .shots img{height:300px;width:auto;display:block}
 @media (max-width:600px){.shots img{height:230px}.shots a.wide{order:2}}
+/* Blog */
+.crumb{margin:0 0 20px;font-size:15px}
+.crumb a{text-decoration:none}
+.posts{list-style:none;padding:0;margin:20px 0 0;display:grid;gap:14px}
+.posts a{display:block;padding:16px 18px;border-radius:16px;background:var(--card);border:1px solid var(--line);color:inherit;text-decoration:none;transition:border-color .15s}
+.posts a:hover{border-color:var(--accent)}
+.posts h3{margin:0;font-size:20px;line-height:1.25}
+.posts p{margin:4px 0 0;color:var(--muted);font-size:15px}
+.meta{color:var(--muted);font-size:15px;margin:8px 0 0}
+.post{max-width:42em}
+.post figure{margin:28px 0 8px}
+.post figure img{width:100%;height:auto;border-radius:14px;display:block;background:var(--line)}
+.post figcaption{color:var(--muted);font-size:13px;margin-top:6px;text-align:center}
+.post h2{font:800 26px/1.15 "Baloo 2",system-ui,sans-serif;margin:40px 0 6px}
+.post h3{font-size:19px;margin:28px 0 4px}
+.post li{margin:4px 0}
+.post blockquote{margin:16px 0;padding:4px 16px;border-left:3px solid var(--accent);color:var(--muted)}

@@ -12,6 +12,8 @@ assets/             shared CSS, favicon, self-hosted fonts, offline.js
 apps/<slug>/        one folder per app, each with its own index.html
 projects/<slug>/    screenshots and icon for a project in the Projects section
 skyjo/ dino/ kitten/ spell/  short links that redirect to the full app paths
+blog/               blog index and one folder per post (blog/<slug>/index.html)
+cyber-hygiene/      redirect from the post's old URL to blog/cyber-hygiene/
 ```
 
 ## Add a new app or game
@@ -27,6 +29,12 @@ skyjo/ dino/ kitten/ spell/  short links that redirect to the full app paths
 5. Commit and push to `main`. GitHub Pages publishes it within a minute or two.
 
 To preview locally: `python3 -m http.server` in this folder, then open http://localhost:8000.
+
+## Add a blog post
+
+1. Copy `blog/cyber-hygiene/index.html` to `blog/<slug>/index.html` and replace the title, date, description, image and article body.
+2. Add the post to the top of the list in `blog/index.html`, and swap it into the Blog section of `index.html` if it should show on the home page.
+3. Add `blog/<slug>/` and `blog/<slug>/index.html` to `CORE` in `sw.js` and bump `CACHE_VERSION`.
 
 ## Add a project
 
