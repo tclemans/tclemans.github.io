@@ -1034,7 +1034,7 @@ function startMine(){
     $('tiles').classList.add('wait');
     say(`Look at the word: <b>${esc(word)}</b>`,[T.lookClose,word,...spellOut(word),word],()=>setTimeout(()=>{if(!R||R.w!==w)return;
       [...$('slots').children].forEach((s,i)=>setTimeout(()=>{s.classList.add('cover');setTimeout(()=>{s.innerHTML='';s.classList.remove('fill','cover')},250)},i*70));
-      setTimeout(()=>{if(!R||R.w!==w)return;go();say(`Now spell <b>${esc(word)}</b>!`,[T.nowSpell,word])},word.length*70+350)},900));
+      setTimeout(()=>{if(!R||R.w!==w)return;go();say(`Now spell it from memory!`,[T.nowSpell,word])},word.length*70+350)},900));
   }else{$('tiles').classList.add('wait');say(`Listen! Spell the word.`,[T.listen,word,T.spellIt],go)}
   R.last=[word];preload([T.nowSpell,...PRAISE]);
 }
