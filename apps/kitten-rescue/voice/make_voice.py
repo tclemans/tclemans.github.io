@@ -7,14 +7,17 @@ https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0
 1. Get the list of lines from the game: open the page and save
      window.__kitten.allLines().map(([t, p]) => [window.__kitten.key(t), t, p])
    as lines.json (a list of [key, text, pack]).
-2. python make_voice.py lines.json MODEL.onnx VOICES.bin WORK_DIR
-   Each line is recorded once into WORK_DIR (kept between runs, so only new lines
-   are recorded), then the clips are joined into one MP3 per pack here,
-   with clips.json saying where each clip starts and how long it is.
+2. python make_voice.py lines.json MODEL.onnx VOICES.bin WORK_DIR SPEED
+   SPEED is one of the names in SPEEDS (the grown-up setting "Voice speed").
+   Each line is recorded once into WORK_DIR/SPEED (kept between runs, so only new lines
+   are recorded), then the clips are joined into one MP3 per pack in SPEED/ here,
+   with SPEED/clips.json saying where each clip starts and how long it is.
+   Run it once for each speed.
 """
 import json, os, re, subprocess, sys, tempfile
 
-VOICE, SPEED = 'af_heart', 0.92
+VOICE = 'af_heart'
+SPEEDS = {'slower': 0.66, 'slow': 0.78, 'normal': 0.92}
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORDS = ('zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen '
          'fifteen sixteen seventeen eighteen nineteen').split()
@@ -41,7 +44,7 @@ def key(text):  # 32-bit FNV-1a over code points, same as key() in index.html
         h = (h * 0x01000193) & 0xffffffff
     return '%08x' % h
 
-def record(lines, model, voices, work):
+def record(lines, model, voices, work, speed):
     todo = [(k, t) for k, t, _ in lines if not os.path.exists(os.path.join(work, k + '.mp3'))]
     if not todo:
         return
@@ -49,7 +52,7 @@ def record(lines, model, voices, work):
     from kokoro_onnx import Kokoro
     kk = Kokoro(model, voices)
     for n, (k, text) in enumerate(todo, 1):
-        samples, sr = kk.create(spoken(text), voice=VOICE, speed=SPEED, lang='en-us')
+        samples, sr = kk.create(spoken(text), voice=VOICE, speed=speed, lang='en-us')
         with tempfile.NamedTemporaryFile(suffix='.wav') as w:
             sf.write(w.name, samples, sr)
             # trim silence at both ends; no ID3 tag or Xing frame, so clips can be joined
@@ -60,12 +63,14 @@ def record(lines, model, voices, work):
         if n % 50 == 0:
             print(n, 'of', len(todo), 'recorded', flush=True)
 
-def main(lines_path, model, voices, work):
+def main(lines_path, model, voices, work, speed_name):
     lines = json.load(open(lines_path))
     for k, t, _ in lines:
         assert key(t) == k, (t, k, key(t))
+    work, out = os.path.join(work, speed_name), os.path.join(HERE, speed_name)
     os.makedirs(work, exist_ok=True)
-    record(lines, model, voices, work)
+    os.makedirs(out, exist_ok=True)
+    record(lines, model, voices, work, SPEEDS[speed_name])
     index, packs = {}, {}
     for k, _, p in lines:
         data = open(os.path.join(work, k + '.mp3'), 'rb').read()
@@ -73,10 +78,10 @@ def main(lines_path, model, voices, work):
         index[k] = [p, len(buf), len(data)]
         buf += data
     for p, buf in packs.items():
-        open(os.path.join(HERE, p + '.mp3'), 'wb').write(buf)
+        open(os.path.join(out, p + '.mp3'), 'wb').write(buf)
         print(p, len(buf) // 1024, 'KB')
-    json.dump(index, open(os.path.join(HERE, 'clips.json'), 'w'), separators=(',', ':'))
+    json.dump(index, open(os.path.join(out, 'clips.json'), 'w'), separators=(',', ':'))
     print(len(index), 'clips in', len(packs), 'packs')
 
 if __name__ == '__main__':
-    main(*sys.argv[1:5])
+    main(*sys.argv[1:6])

@@ -485,7 +485,7 @@ const PRAISE=['Purr-fect!','Meow-velous!','Paw-some!','You did it!','Super star!
 const PRAISE_X=['Ho ho ho!','Merry meow-mas!','Snow-tastic!','Jingle-purr-fect!','Fa-la-la-meow!'];
 
 const DEF={petName:'Whiskers',petBreed:'ginger',treats:0,rescued:{},unlocked:['ginger','gray','black'],perfects:0,rounds:0,items:[],wear:{},
-  settings:{add:true,sub:false,max:10,count:10,hint:'mistake',voice:'rec',sound:true,theme:'auto'}};
+  settings:{add:true,sub:false,max:10,count:10,hint:'mistake',voice:'rec',speed:'slow',sound:true,theme:'auto'}};
 let S=null;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 S=Object.assign(JSON.parse(JSON.stringify(DEF)),S||{});
@@ -594,7 +594,7 @@ const boop=()=>tone(320,0,.3,'sine',.18,200);
 function tune(){if(X){[[659,1],[659,1],[659,2],[659,1],[659,1],[659,2],[659,1],[784,1],[523,1.5],[587,.5],[659,4]].reduce((t,[f,d])=>{tone(f,t,d*.22,'square',.05);tone(f*2,t,.08,'triangle',.03);return t+d*.24},0);return}
   const n=[523,659,784,659,698,880,784,0,659,784,1047,988,880,784,698,659,523];n.forEach((f,i)=>f&&tone(f,i*.32,.28,'square',.05))}
 /* ---------- voice ----------
-   The lines are recorded clips in voice/ (made with the Kokoro text-to-speech model, see voice/README.md).
+   The lines are recorded clips in voice/normal/, voice/slow/ and voice/slower/, one set per speed (made with the Kokoro text-to-speech model, see voice/README.md).
    If a clip is missing (or the grown-ups picked the device voice), the browser's own voice reads the line.
    The pet's name is free text, so lines with it are recorded for the names in NAMED, and for any other
    name a recorded line that says "your kitten" is played (the device voice still says the real name). */
@@ -614,7 +614,7 @@ const ANY={bonus:'Bonus game! Tap the fish for your kitten!',bedSoon:`Great job!
 const petLine=k=>[T[k](S.petName),ANY[k]];
 const MAX_FISH=60;
 /* every line, for the script that records the clips: [line, pack]
-   problems go in voice/p5.mp3 to p20.mp3 by their biggest number, fish counts in voice/fish.mp3, the rest in voice/common.mp3 */
+   problems go in p5.mp3 to p20.mp3 by their biggest number, fish counts in fish.mp3, the rest in common.mp3 */
 function allLines(){
   const out=new Map(),add=(t,p='common')=>{if(!out.has(t))out.set(t,p)};
   Object.values(T).forEach(v=>typeof v==='string'&&add(v));Object.values(ANY).forEach(v=>add(v));
@@ -633,11 +633,15 @@ window.__kitten={allLines,key};
 /* clips.json: {key: [pack, byte offset, byte length]}; each pack is the clips' MP3 frames back to back */
 let CLIPS=null;
 const packs=new Map(),bufs=new Map();
-function pack(n){if(!packs.has(n))packs.set(n,fetch(`voice/${n}.mp3`).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).catch(e=>{packs.delete(n);throw e}));return packs.get(n)}
+const SPEEDS=['slower','slow','normal'],speed=()=>SPEEDS.includes(S.settings.speed)?S.settings.speed:'slow';
+function pack(n){if(!packs.has(n))packs.set(n,fetch(`voice/${speed()}/${n}.mp3`).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).catch(e=>{packs.delete(n);throw e}));return packs.get(n)}
 const rec=()=>S.settings.voice==='rec'&&CLIPS&&ctx();
 /* fetch the packs a round needs before it starts */
 function warm(){if(!rec())return;pack('common').catch(()=>{});for(let m=5;m<=S.settings.max;m+=5)pack('p'+m).catch(()=>{})}
-fetch('voice/clips.json').then(r=>r.ok?r.json():null).then(j=>{if(j){CLIPS=new Map(Object.entries(j));if(S.settings.voice==='rec')pack('common').catch(()=>{})}}).catch(()=>{});
+/* load the clip list for the chosen speed (again when the grown-ups change it) */
+function loadClips(){CLIPS=null;packs.clear();bufs.clear();const sp=speed();
+  return fetch(`voice/${sp}/clips.json`).then(r=>r.ok?r.json():null).then(j=>{if(j&&sp===speed()){CLIPS=new Map(Object.entries(j));if(S.settings.voice==='rec')pack('common').catch(()=>{})}}).catch(()=>{})}
+loadClips();
 function clip(t){const k=key(t);if(!bufs.has(k)){const[n,o,l]=CLIPS.get(k);
   bufs.set(k,pack(n).then(b=>new Promise((ok,no)=>ctx().decodeAudioData(b.slice(o,o+l),ok,no))).catch(e=>{bufs.delete(k);throw e}))}return bufs.get(k)}
 let voice=null;
@@ -658,7 +662,7 @@ function speak(t){
   device(line);
 }
 function device(t){if(!('speechSynthesis' in window))return;
-  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);if(voice)u.voice=voice;u.lang=voice?voice.lang:'en-US';u.rate=.9;u.pitch=1.15;speechSynthesis.speak(u)}catch(e){}}
+  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);if(voice)u.voice=voice;u.lang=voice?voice.lang:'en-US';u.rate={slower:.7,slow:.8,normal:.9}[speed()];u.pitch=1.15;speechSynthesis.speak(u)}catch(e){}}
 
 function confetti(n=70){const cs=X?['#e53935','#2e9b4f','#ffc83d','#ffffff','#e53935','#7fd99a']:['#ff8a3d','#ffc83d','#7cd36b','#5fa8e0','#ff8fa3','#b9a3f0'];for(let i=0;i<n;i++){const c=document.createElement('i');c.className='conf';c.style.left=Math.random()*100+'vw';c.style.background=cs[i%cs.length];c.style.animationDuration=(2+Math.random()*2.5)+'s';c.style.animationDelay=Math.random()*.8+'s';document.body.appendChild(c);setTimeout(()=>c.remove(),5500)}}
 function sparks(el){const r=el.getBoundingClientRect();for(let i=0;i<8;i++){const s=document.createElement('span');s.className='spark';s.textContent='★';s.style.left=r.left+r.width/2-10+'px';s.style.top=r.top+r.height/2-14+'px';const a=i/8*Math.PI*2;s.style.setProperty('--dx',Math.cos(a)*70+'px');s.style.setProperty('--dy',Math.sin(a)*70+'px');document.body.appendChild(s);setTimeout(()=>s.remove(),900)}}
@@ -886,6 +890,7 @@ function openSettings(){
   <div><label class="l">Christmas theme</label>${seg('theme',[['auto','All of December'],['xmas','Always on'],['off','Off']])}</div>
   <div id="ptBox"></div>
   <div><label class="l">Voice</label>${seg('voice',[['rec','Recorded'],['device','This device'],['off','Off']])}<p class="note">Recorded is a natural voice made for this game. This device uses the phone's own reading voice.</p></div>
+  <div><label class="l">Voice speed</label>${seg('speed',[['slower','Extra slow'],['slow','Slow'],['normal','Normal']])}</div>
   <div><label class="l">Sounds</label>${seg('sound',[[true,'On'],[false,'Off']])}</div>
   <div><button class="soft" id="testSnd">Test sound</button> <span class="small" id="sndInfo"></span></div>
   <div class="row"><button class="soft danger" id="reset">Reset all progress</button><button class="candy" id="done">Done</button></div>`;
@@ -896,7 +901,7 @@ $('panel').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const st=S.settings;
   const nm=$('nm');if(nm&&nm.value.trim())S.petName=nm.value.trim();
   if(b.dataset.t){st[b.dataset.t]=!st[b.dataset.t];if(!st.add&&!st.sub)st.add=true;openSettings()}
-  else if(b.dataset.k){let v=b.dataset.v;v=v==='true'?true:v==='false'?false:isNaN(v)?v:+v;st[b.dataset.k]=v;if(b.dataset.k==='theme')applyTheme();openSettings()}
+  else if(b.dataset.k){let v=b.dataset.v;v=v==='true'?true:v==='false'?false:isNaN(v)?v:+v;st[b.dataset.k]=v;if(b.dataset.k==='theme')applyTheme();if(b.dataset.k==='speed'){unlock();loadClips().then(()=>speak(T.hear))}openSettings()}
   else if(b.id==='reset'){if(!resetArm){resetArm=true;b.textContent='Tap again to erase everything';return}const keep=S.settings;S=JSON.parse(JSON.stringify(DEF));S.settings=keep;save();openSettings();renderHome()}
   else if(b.id==='testSnd'){unlock();const was=S.settings.sound;S.settings.sound=true;meow();ding();S.settings.sound=was;const v=S.settings.voice;if(v==='off')S.settings.voice='rec';speak(T.hear);S.settings.voice=v;$('sndInfo').textContent=(v==='device'||!CLIPS?('speechSynthesis' in window?'Voice: '+(voice?voice.name:'default'):'No voice on this device'):'Voice: recorded')+' · Sound: '+(ac?ac.state:'not available');return}
   else if(b.id==='done'){const n=$('nm').value.trim();if(n)S.petName=n;save();$('settings').hidden=true;renderHome()}
