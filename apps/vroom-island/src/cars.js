@@ -402,6 +402,84 @@ export const MODELS = {
       B.box(0.75, 0.26, 0.32, 0xffffff, 0, 1.7, -0.4); B.box(0.6, 0.14, 0.34, 0x111111, 0, 1.68, -0.4);
     }, drv: [-0.3, 1.08],
   },
+  digger: {
+    name: 'Dump Truck', paint: 2, speed: 0.95, honk: 'truck', need: 100, carry: [2.75, -1.1],
+    p: { len: 5.7, wid: 2.3, b: 0.7, axF: 1.75, axR: -1.55, rF: 0.75, rR: 0.8 }, tw: 1.02, ww: 0.62, rim: 0xffd21a, chunky: true,
+    build(B, G, c, p) {
+      const DK = 0x24272e, Lb = LB || B;
+      stdCar(B, G, c, p, {
+        body: [[-2.8, 0.7, 0.8, 1.2], [-2.7, 0.86, 0.75, 1.3], [0.1, 0.92, 0.72, 1.3], [0.4, 1.08, 0.7, 1.75], [1.4, 1.1, 0.7, 1.78], [2.3, 1.08, 0.72, 1.68], [2.72, 1.0, 0.76, 1.55], [2.84, 0.7, 0.84, 1.36]],
+        bodyOpt: { nt: 5, nb: 6, tum: 0.05 }, sill: 0.82, col: (x, y, z) => z < 0.2 ? DK : c,
+        glass: [[0.32, 0.86, 1.6, 1.8], [0.38, 1.0, 1.58, 2.72], [1.2, 1.0, 1.58, 2.76], [1.55, 0.96, 1.6, 2.4], [1.85, 0.86, 1.62, 1.8]],
+        glassOpt: { nt: 7, nb: 7, tum: 0.08, mid: 0.2 }, roof: [0.42, 1.35], roofT: 0.08, pa: 0.07, pc: 0.09, bp: [],
+        tail: [0.66, 1.05, -2.8, 0.14, 0.09, 0.05], ind: [0.98, 1.0, 2.7],
+        bumper: [0.82, 2.92, 0.85, -2.8, 2.1, 0xffffff], plate: [0.88, 3.05, 0.95, -2.84], mirror: [1.7, 2.1],
+      });
+      // tipper: a deep bed that flares out, ribs down the side and a shield over the cab
+      const side = new THREE.Shape(); side.moveTo(-2.75, 1.5); side.lineTo(-2.95, 2.62); side.lineTo(0.2, 2.75); side.lineTo(0.12, 1.42); side.closePath();
+      for (const s of [-1, 1]) {
+        B.add(at(new THREE.ExtrudeGeometry(side, { depth: 0.1, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 }).rotateY(-Math.PI / 2).translate(0.05, 0, 0), s * 1.16, 0, 0), c);
+        for (let k = 0; k < 5; k++) B.box(0.12, 1.1, 0.12, DK, s * 1.27, 2.05, -2.55 + k * 0.62);
+        tube(B, [s * 1.18, 2.66, -2.95], [s * 1.18, 2.78, 0.2], 0.07, 0xffffff);
+        tube(B, [s * 0.5, 1.2, -0.5], [s * 0.5, 1.5, -1.6], 0.09, CHROME);
+        B.box(0.14, 1.5, 0.14, CHROME, s * 0.98, 2.3, 0.28); // exhaust stacks
+      }
+      B.box(2.3, 0.14, 2.95, DK, 0, 1.46, -1.33); B.box(2.3, 1.35, 0.12, c, 0, 2.1, 0.16); B.box(2.36, 0.1, 1.15, c, 0, 2.92, 0.72, 0); B.box(2.3, 0.4, 0.12, c, 0, 2.75, 0.18); B.box(2.26, 0.7, 0.12, c, 0, 1.85, -2.82);
+      for (const [x, z, r] of [[-0.5, -2.1, 0.6], [0.5, -2.0, 0.62], [0, -1.3, 0.85], [-0.55, -0.6, 0.62], [0.55, -0.6, 0.6], [0.05, -2.2, 0.5]]) B.sph(r, 0x9a6b3f, x, 2.05, z, 1, 0.9, 1, 2); // a load of dirt
+      // square nose: grille with bars, headlights in black surrounds
+      B.box(1.0, 0.52, 0.16, DK, 0, 1.3, 2.84); for (let k = 0; k < 4; k++) B.box(0.92, 0.045, 0.06, CHROME, 0, 1.12 + k * 0.12, 2.93);
+      for (const s of [-1, 1]) { B.box(0.36, 0.36, 0.2, DK, s * 0.74, 1.3, 2.78); ell(Lb, LITE, s * 0.74, 1.3, 2.88, 0.14, 0.14, 0.05); }
+      ell(Lb, 0xffb347, 0, 3.08, 0.8, 0.16, 0.13, 0.16);
+    }, drv: [0.75, 2.12],
+  },
+  dino: {
+    name: 'Dino Car', paint: 3, speed: 1.02, honk: 'roar', need: 300, hat: false, carry: [1.9, -1.35],
+    p: { len: 4.7, wid: 2.1, b: 0.4, axF: 1.2, axR: -1.35, rF: 0.55, rR: 0.62 }, tw: 0.92, ww: 0.5, rim: 0xffc419, chunky: true,
+    build(B, G, c, p) {
+      const DK = 0x24272e, Lb = LB || B, belly = 0xfff1c4;
+      push(B, loft([[-2.7, 0.12, 0.95, 1.12], [-2.4, 0.4, 0.7, 1.16], [-1.9, 0.85, 0.48, 1.22], [-1.2, 1.02, 0.4, 1.2], [-0.3, 1.0, 0.4, 1.1], [0.6, 0.98, 0.4, 1.12], [1.3, 0.96, 0.42, 1.3], [1.9, 0.84, 0.48, 1.3], [2.3, 0.62, 0.56, 1.12], [2.42, 0.3, 0.68, 0.95]],
+        { nt: 2.3, nb: 4, tum: 0.08, mid: 0.45, arches: [{ z: p.axF, y: p.rF, r: p.rF + 0.14 }, { z: p.axR, y: p.rR, r: p.rR + 0.14 }], col: (x, y, z) => y < 0.62 ? belly : c }));
+      // open cockpit
+      ell(B, DK, 0, 1.12, -0.35, 0.68, 0.1, 0.72); B.box(0.9, 0.6, 0.18, 0x7a4a24, 0, 1.35, -0.95);
+      const ws = loft([[0.18, 0.5, 1.12, 1.55], [0.3, 0.72, 1.1, 1.62], [0.48, 0.7, 1.1, 1.4], [0.6, 0.5, 1.1, 1.2]], { nt: 3, nb: 6, tum: 0.2, mid: 0.2, ps: 12, zs: 14, col: 0xffffff }); push(G, ws);
+      // face: big eyes on bumps, nostrils, a smile full of teeth
+      for (const s of [-1, 1]) {
+        ell(B, c, s * 0.46, 1.36, 1.35, 0.3, 0.3, 0.3); ell(B, 0xffffff, s * 0.5, 1.44, 1.5, 0.22, 0.23, 0.18); ell(B, 0x15161a, s * 0.51, 1.46, 1.63, 0.11, 0.14, 0.07); ell(Lb, 0xffffff, s * 0.47, 1.52, 1.69, 0.04, 0.04, 0.03);
+        ell(B, 0x1f3a22, s * 0.2, 1.12, 2.28, 0.06, 0.05, 0.05); ell(Lb, LITE, s * 0.72, 0.86, 2.02, 0.11, 0.1, 0.08);
+        ell(Lb, TAIL, s * 0.66, 0.95, -2.0, 0.12, 0.09, 0.06); ell(B, 0xffa3b5, s * 0.72, 1.12, 1.78, 0.12, 0.08, 0.06);
+        for (const [x, z, r] of [[1.0, -0.2, 0.15], [1.01, -0.65, 0.1], [0.99, 0.2, 0.09]]) ell(B, 0xffc419, s * x, 0.82, z, 0.03, r, r);
+      }
+      for (let k = -4; k <= 4; k++) { const x = k * 0.13, z = 2.4 - k * k * 0.014; B.add(at(new THREE.ConeGeometry(0.055, 0.15, 6), x, 0.72, z, 0, Math.PI), 0xffffff); }
+      B.box(1.15, 0.05, 0.2, 0x1f3a22, 0, 0.8, 2.28);
+      // back plates and tail
+      for (const [y, z, r] of [[1.45, 0.95, 0.2], [1.62, -1.12, 0.36], [1.46, -1.55, 0.32], [1.33, -1.95, 0.27], [1.22, -2.3, 0.21]]) B.add(at(new THREE.ConeGeometry(r, r * 1.9, 4), 0, y, z, 0, -0.25, 0, 0.45, 1, 1), 0xff9f1c);
+      tube(B, [0, 1.02, -2.5], [0, 1.25, -2.95], 0.13, c); tube(B, [0, 1.25, -2.95], [0, 1.62, -3.2], 0.09, c); ell(B, 0xff9f1c, 0, 1.68, -3.23, 0.12, 0.16, 0.12);
+    }, drv: [-0.35, 1.62],
+  },
+  rocket: {
+    name: 'Rocket Car', paint: 8, speed: 1.08, honk: 'rocket', need: 600, hat: false, carry: [1.55, -1.1],
+    p: { len: 5.4, wid: 2.0, b: 0.36, axF: 1.55, axR: -1.5, rF: 0.42, rR: 0.55 }, tw: 0.98, ww: 0.36, rim: 0xff3b3b,
+    build(B, G, c, p) {
+      const DK = 0x24272e, Lb = LB || B, RED = 0xe8262b;
+      push(B, loft([[-2.4, 0.46, 0.46, 1.24], [-2.2, 0.56, 0.4, 1.34], [-1.2, 0.68, 0.36, 1.46], [0, 0.7, 0.36, 1.4], [1.1, 0.62, 0.4, 1.24], [2.0, 0.42, 0.52, 1.06], [2.6, 0.2, 0.66, 0.9], [2.85, 0.05, 0.75, 0.82]],
+        { nt: 2, nb: 2.3, tum: 0, mid: 0.5, col: (x, y, z) => z > 1.75 ? RED : (z < -1.95 || (z > 1.45 && z < 1.6)) ? DK : (y > 0.84 && y < 0.95) ? 0xff9f1c : c }));
+      const gl = loft([[-0.75, 0.3, 1.2, 1.45], [-0.5, 0.48, 1.18, 1.85], [0, 0.52, 1.15, 1.98], [0.5, 0.46, 1.12, 1.75], [0.95, 0.24, 1.1, 1.3]], { nt: 2.1, nb: 6, tum: 0.05, mid: 0.2, ps: 14, zs: 24, col: 0xffffff }); push(G, gl);
+      ell(B, DK, 0, 1.3, 0, 0.46, 0.08, 0.6);
+      // engine bell, side boosters, fins
+      B.add(at(new THREE.CylinderGeometry(0.34, 0.52, 0.5, 20, 1, true), 0, 0.86, -2.55, 0, Math.PI / 2), CHROME); B.add(at(new THREE.CylinderGeometry(0.46, 0.46, 0.06, 20), 0, 0.86, -2.6, 0, Math.PI / 2), DK); Lb.add(at(new THREE.CylinderGeometry(0.3, 0.3, 0.05, 18), 0, 0.86, -2.66, 0, Math.PI / 2), 0xff8c1a);
+      const fin = new THREE.Shape(); fin.moveTo(-0.9, 0); fin.lineTo(-1.35, 0.95); fin.lineTo(-0.85, 0.95); fin.quadraticCurveTo(-0.1, 0.55, 0.35, 0); fin.closePath();
+      const finG = () => new THREE.ExtrudeGeometry(fin, { depth: 0.08, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 }).rotateY(-Math.PI / 2).translate(0.04, 0, 0);
+      B.add(at(finG(), 0, 1.38, -1.35), RED);
+      for (const s of [-1, 1]) {
+        B.add(at(finG(), s * 0.55, 1.05, -1.35, 0, 0, -s * 1.15), RED);
+        B.add(at(new THREE.CylinderGeometry(0.2, 0.2, 1.5, 16), s * 0.86, 0.95, -0.2, 0, Math.PI / 2), 0xffc419); B.add(at(new THREE.ConeGeometry(0.2, 0.45, 16), s * 0.86, 0.95, 0.77, 0, Math.PI / 2), RED);
+        B.add(at(new THREE.CylinderGeometry(0.12, 0.19, 0.22, 14), s * 0.86, 0.95, -1.05, 0, Math.PI / 2), DK); Lb.add(at(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 12), s * 0.86, 0.95, -1.17, 0, Math.PI / 2), 0xff8c1a);
+        for (const [z, r] of [[p.axF, 0.08], [p.axR, 0.1]]) tube(B, [s * 0.3, 0.55, z], [s * 0.95, 0.5, z], r, DK);
+        ell(Lb, LITE, s * 0.33, 0.86, 2.18, 0.08, 0.08, 0.1); ell(Lb, TAIL, s * 0.45, 1.02, -2.34, 0.08, 0.08, 0.05);
+        B.add(at(new THREE.TorusGeometry(0.17, 0.035, 8, 20), s * 0.62, 1.1, -1.0, s * Math.PI / 2), CHROME); ell(B, 0x2fb5ff, s * 0.62, 1.1, -1.0, 0.03, 0.15, 0.15);
+      }
+    }, drv: [0, 1.56],
+  },
   sedan: {
     name: 'Car', paint: 4, speed: 1, traffic: true, hat: false,
     p: { len: 4.5, wid: 1.96, b: 0.3, axF: 1.4, axR: -1.38, rF: 0.42, rR: 0.42 }, tw: 0.76, ww: 0.36, rim: CHROME,
@@ -418,7 +496,7 @@ function sedanBody(B, G, c, p, o) {
     doors: [0.98, -0.25, -1.2], doorY: [0.38, 0.94], mirror: [0.82, 1.0], dash: [1.3, 0.92, 0.75],
   }, o));
 }
-export const PLAYABLE = ['racer', 'monster', 'buggy', 'police', 'fire', 'icecream', 'bubble', 'jeep', 'bus'];
+export const PLAYABLE = ['racer', 'monster', 'buggy', 'police', 'fire', 'icecream', 'bubble', 'jeep', 'bus', 'digger', 'dino', 'rocket'];
 
 const wheelCache = new Map();
 const BLOB_GEO = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);

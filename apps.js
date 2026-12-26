@@ -29,7 +29,7 @@ self.APPS = [
   {
     slug: "vroom-island",
     title: "Vroom Island",
-    blurb: "A 3D island to drive anywhere for little kids. Jump ramps, pop balloons, collect stars and race friends round a track.",
+    blurb: "A 3D island to drive anywhere for little kids. Jump ramps, visit the farm, go bowling, fill a sticker book and earn new cars.",
     category: "games",
     icon: "icon.svg",
     added: "2026-12-12"

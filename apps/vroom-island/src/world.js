@@ -43,6 +43,27 @@ export const boostPads = [
   { x: 35, z: 0, yaw: Math.PI / 2 }, { x: 0, z: 110, yaw: 0 },
   { x: 188, z: -172, yaw: 0 }, { x: 92, z: -150, yaw: Math.PI },
 ];
+// ---------- Farm, railway, soccer field and bowling lane ----------
+export const farm = { x0: -130, x1: -75, z0: 24, z1: 75, bx: -102, bz: 62, bw: 14, bd: 18 };
+export const soccer = { x0: 14, x1: 56, z0: 13, z1: 39, gz0: 20, gz1: 32 };
+export const lane = { x0: 134, x1: 206, z: 25, w: 13, pins: 188 };
+// the railway is a closed loop around the farm and the pond
+export const railPts = [];
+{
+  const c = new THREE.CatmullRomCurve3([[-125, 17], [-60, 17], [-24, 21], [-14, 45], [-14, 120], [-22, 156], [-50, 168], [-82, 162], [-101, 141], [-119, 108], [-136, 75], [-140, 36]].map(q => new THREE.Vector3(q[0], 0, q[1])), true);
+  const n = 380; for (const q of c.getSpacedPoints(n).slice(0, n)) railPts.push([q.x, q.z]);
+  railPts.len = c.getLength(); railPts.step = railPts.len / n;
+}
+export function railAt(s) { // [x, z, yaw] at a distance along the rails
+  const n = railPts.length, u = ((s / railPts.step) % n + n) % n, i = Math.floor(u), t = u - i, a = railPts[i], b = railPts[(i + 1) % n];
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, Math.atan2(b[0] - a[0], b[1] - a[1])];
+}
+function keepClear(x, z) { // no trees or flowers on the farm or the rails
+  if (x > farm.x0 - 3 && x < farm.x1 + 3 && z > farm.z0 - 3 && z < farm.z1 + 6) return true;
+  for (let i = 0; i < railPts.length; i += 2) if (Math.abs(railPts[i][0] - x) < 5 && Math.abs(railPts[i][1] - z) < 5) return true;
+  return false;
+}
+
 export const pool = { x0: 103, x1: 117, z0: 108, z1: 150 };
 
 // ---------- Height ----------
@@ -116,7 +137,7 @@ export function onRoad(x, z) {
 }
 
 // ---------- Collectible spots ----------
-export const spots = { stars: [], balloons: [], boxes: [], golden: [], rings: [], houses: [], lamps: [], busStops: [], school: null };
+export const spots = { stars: [], balloons: [], boxes: [], golden: [], rings: [], houses: [], lamps: [], busStops: [], school: null, signs: [] };
 
 function starLine(x0, z0, x1, z1, n, y = 1.2) {
   for (let i = 0; i < n; i++) { const t = n === 1 ? 0.5 : i / (n - 1); spots.stars.push([x0 + (x1 - x0) * t, y, z0 + (z1 - z0) * t]); }
@@ -178,6 +199,8 @@ function layoutSpots() {
     { p: [-175, 8.2, -168], name: 'Jump Deck' },
     { p: [-35, 1.6, -22], name: 'Bubble Car Wash' },
     { p: [188, 3.4, -141], name: 'Race Track Jump' },
+    { p: [farm.bx, 1.8, farm.bz], name: 'Big Red Barn' },
+    { p: [lane.x1 + 9, 1.8, lane.z], name: 'Bowling Alley' },
   );
   spots.rings.push(
     { p: [110, 10, 114], yaw: 0, r: 4.2 },
@@ -307,6 +330,7 @@ function shop(cx, cz, w, d, ry, signCol) {
   for (const sx of [-1, 1]) { const q = fx(sx * (w * 0.35 + 0.9), d / 2 + 1.0); W.box(0.9, 0.6, 0.9, 0x6b7078, q[0], 0.3, q[1], ry); clump(0.55, XMAS ? 0x4f9a5e : 0x3f9e45, q[0], 0.95, q[1], 0.5, 1.5, sx * 7 + cx); }
   { const o = fx(0, d / 2 + 6); spots.houses.push({ x: cx, z: cz, top: h + 1, door: fx(0, d / 2 + 1), out: o, shop: true }); }
   p = fx(0, d / 2 + 0.2); W.box(w * 0.6, 1.3, 0.3, signCol, p[0], 5.0, p[1], ry);
+  p = fx(0, d / 2 + 0.37); spots.signs.push({ x: p[0], z: p[1], ry, w: w * 0.6, col: signCol, name: signCol === 0xff7ab8 ? 'ICE CREAM' : ['TOYS', 'BAKERY', 'BOOKS', 'PIZZA'][spots.signs.length % 4] });
   box(cx - (Math.abs(c) * w + Math.abs(s) * d) / 2, cx + (Math.abs(c) * w + Math.abs(s) * d) / 2, cz - (Math.abs(s) * w + Math.abs(c) * d) / 2, cz + (Math.abs(s) * w + Math.abs(c) * d) / 2, h + 1);
 }
 // Leafy clump: a lumpy smoothed ball, darker underneath and inside, with a little colour variation.
@@ -403,6 +427,9 @@ export function buildSigns(scene) {
   sign(scene, 'RACE!', 16, 2.1, 92, 7, -40 + 0.45, 0, '#e63946', '#ffffff');
   sign(scene, 'STUNT PARK', 24, 2.5, 110, 9.3, 40 - 0.45, Math.PI, '#ffd21a', '#e8262b');
   sign(scene, 'CAR WASH', 9.6, 1.9, -35, 6.6, -28.2, Math.PI, '#ff4f9a', '#ffffff');
+  for (const s of spots.signs) sign(scene, s.name, s.w, 1.3, s.x, 5.0, s.z, s.ry, '#' + s.col.toString(16).padStart(6, '0'), '#ffffff');
+  sign(scene, 'BOWLING', 12, 1.9, lane.x1 + 2.4, 7.3, lane.z, -Math.PI / 2, '#3756e8', '#ffffff');
+  sign(scene, 'FARM', 8, 1.6, farm.bx, 6.4, farm.z0 - 0.35, Math.PI, '#8a4b2a', '#fff1d6');
   sign(scene, 'FIRE', 10.2, 0.85, -175, 7.6, -35 + 8 + 9 + 0.4, 0, '#d94030', '#ffffff');
 }
 export function buildWorld(scene, mats, xmas) {
@@ -497,13 +524,14 @@ export function buildWorld(scene, mats, xmas) {
     if (Math.hypot(x + 150, z - 150) < 10) continue;
     if (Math.hypot(x + 120, z - 175) < 6) continue;
     if (Math.abs(x) < 10) continue;
+    if (keepClear(x, z)) continue;
     sr() < 0.45 ? treeRound(x, z, sr(0.8, 1.4)) : treePine(x, z, sr(0.8, 1.5));
   }
   // flowers
   for (let k = 0; k < 260; k++) {
     const x = sr(-240, 70), z = sr(-240, 240);
     if (onRoad(x, z) || islandR(x, z) > EDGE - 16 || (x < 6 && z < 6 && x > -216 && z > -216)) continue;
-    if (Math.hypot(x - pond.x, z - pond.z) < pond.r + 2) continue;
+    if (Math.hypot(x - pond.x, z - pond.z) < pond.r + 2 || keepClear(x, z)) continue;
     const y = terrainH(x, z);
     W.sph(0.28, xmas ? spick([0xff3b3b, 0x3bd16f, 0xffd21a]) : spick([0xff5c8a, 0xffd23f, 0xffffff, 0xb388ff, 0xff8c42]), x, y + 0.35, z, 1, 0.7, 1, 0);
   }
@@ -520,6 +548,7 @@ export function buildWorld(scene, mats, xmas) {
   ferris(225, 115, groups);
   // stunt park bits
   stuntPark(groups);
+  farmYard(); railway(); soccerField(); bowlingLane();
   // pond island ducks + benches done in plaza
   // Ramps
   const RB = new Bucket();
@@ -720,6 +749,96 @@ function stuntPark(groups) {
   // big sign arch
   W.box(1, 9, 1, 0xff4f9a, 98, 4.5, 40); W.box(1, 9, 1, 0xff4f9a, 122, 4.5, 40); W.box(25, 2.6, 0.8, 0xffd21a, 110, 9.3, 40);
   circle(98, 40, 0.7); circle(122, 40, 0.7);
+}
+
+// ---------- Farm ----------
+function fence(x0, z0, x1, z1) {
+  const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / 3)), ry = Math.atan2(x1 - x0, z1 - z0);
+  for (let i = 0; i <= n; i++) W.box(0.22, 1.5, 0.22, 0xffffff, x0 + (x1 - x0) * i / n, 0.75, z0 + (z1 - z0) * i / n);
+  for (const y of [0.6, 1.15]) W.box(0.1, 0.18, len, 0xf4f1ea, (x0 + x1) / 2, y, (z0 + z1) / 2, ry);
+  box(Math.min(x0, x1) - 0.2, Math.max(x0, x1) + 0.2, Math.min(z0, z1) - 0.2, Math.max(z0, z1) + 0.2, 1.4);
+}
+function farmYard() {
+  const f = farm, { bx, bz, bw, bd } = f, RED = 0xc0322b, h = 7;
+  // fences with a wide gate at the front and another behind the barn
+  fence(f.x0, f.z0, bx - 10, f.z0); fence(bx + 10, f.z0, f.x1, f.z0);
+  fence(f.x0, f.z0, f.x0, f.z1); fence(f.x1, f.z0, f.x1, f.z1);
+  fence(f.x0, f.z1, bx - 10, f.z1); fence(bx + 10, f.z1, f.x1, f.z1);
+  // gate arch, dirt path
+  for (const s of [-1, 1]) { W.box(0.6, 7.4, 0.6, 0x8a4b2a, bx + s * 5, 3.7, f.z0); circle(bx + s * 5, f.z0, 0.5); }
+  W.box(11.4, 0.5, 0.7, 0x8a4b2a, bx, 7.4, f.z0); W.box(8.4, 1.8, 0.4, 0x6e3b20, bx, 6.4, f.z0);
+  W.box(8, 0.08, f.z1 - f.z0 + 14, 0xc9a36b, bx, 0.03, (f.z0 + f.z1) / 2);
+  // drive-through barn: two side walls, a loft and a big roof
+  for (const s of [-1, 1]) {
+    const wx = bx + s * (bw / 2 - 0.6);
+    W.box(1.2, h, bd, RED, wx, h / 2, bz); box(wx - 0.6, wx + 0.6, bz - bd / 2, bz + bd / 2, h);
+    for (const e of [-1, 1]) {
+      const z = bz + e * (bd / 2 + 0.05);
+      W.box(1.4, h, 0.2, 0xffffff, wx, h / 2, z);
+      // open doors folded back against the front
+      W.box(3.6, 5, 0.25, RED, bx + s * (bw / 2 + 1.9), 2.5, z); for (const y of [0.3, 2.5, 4.7]) W.box(3.6, 0.3, 0.32, 0xffffff, bx + s * (bw / 2 + 1.9), y, z);
+      for (const dx of [-1.65, 1.65]) W.box(0.3, 5, 0.32, 0xffffff, bx + s * (bw / 2 + 1.9) + dx, 2.5, z);
+    }
+    for (const z of [-5, 0, 5]) { WIN.box(0.1, 1.4, 1.6, 0x9fdcff, bx + s * (bw / 2 + 0.02), 4, bz + z); W.box(0.06, 1.7, 1.9, 0xffffff, bx + s * (bw / 2), 4, bz + z); }
+  }
+  for (const e of [-1, 1]) {
+    W.box(bw, 1.6, 0.6, RED, bx, h - 0.3, bz + e * (bd / 2 - 0.3)); W.box(bw + 0.2, 0.3, 0.7, 0xffffff, bx, h - 1.1, bz + e * (bd / 2 - 0.3));
+  }
+  gableRoof(bx, bz, bw, bd, h, 4.6, 0x5b6274, 0);
+  for (const e of [-1, 1]) {
+    const s = new THREE.Shape(); s.moveTo(-bw / 2, 0); s.lineTo(0, 4.1); s.lineTo(bw / 2, 0); s.closePath();
+    W.add(at(new THREE.ExtrudeGeometry(s, { depth: 0.2, bevelEnabled: false }), bx, h + 0.1, bz + e * (bd / 2 + 0.72) - 0.1), RED);
+    W.box(2.2, 2, 0.3, 0xffffff, bx, h + 1.5, bz + e * (bd / 2 + 0.72)); W.box(1.8, 1.6, 0.36, 0x4a2a1a, bx, h + 1.5, bz + e * (bd / 2 + 0.72));
+  }
+  // silo, hay, water trough, pumpkin patch
+  W.cyl(3, 3, 13, 0xd7dde5, bx - 18, 6.5, bz + 3, 20); for (let k = 1; k < 6; k++) W.cyl(3.06, 3.06, 0.2, 0xaab3be, bx - 18, k * 2.2, bz + 3, 20);
+  W.add(at(new THREE.SphereGeometry(3.05, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), bx - 18, 13, bz + 3, 0, 0, 0, 1, 0.8, 1), XMAS ? 0xf4f8ff : RED); circle(bx - 18, bz + 3, 3.1);
+  for (const [x, z, y] of [[14, 6, 0], [16.4, 6, 0], [18.8, 6, 0], [15.2, 6, 1.6], [17.6, 6, 1.6], [16.4, 6, 3.2]]) { W.add(at(new THREE.CylinderGeometry(0.95, 0.95, 2.4, 16), bx + x + 0.6, y + 0.95, bz + z, 0, Math.PI / 2), 0xe3bd5a); W.add(at(new THREE.CylinderGeometry(0.55, 0.55, 2.44, 12), bx + x + 0.6, y + 0.95, bz + z, 0, Math.PI / 2), 0xcfa544); }
+  box(bx + 13.4, bx + 20.6, bz + 4.6, bz + 7.4, 5);
+  W.box(4, 0.8, 1.4, 0x8a5a3a, f.x1 - 5, 0.4, f.z0 + 8); W.box(3.6, 0.1, 1, 0x56c7ff, f.x1 - 5, 0.8, f.z0 + 8);
+  for (let k = 0; k < 14; k++) { const x = f.x0 + 1.4 + (k % 7) * 2.2, z = f.z1 - 3.6 + Math.floor(k / 7) * 2.2; if (XMAS) treePine(x, z, 0.32, W, false); else { W.sph(0.55, 0xf28f3b, x, 0.4, z, 1.2, 0.85, 1.2); W.cyl(0.07, 0.1, 0.3, 0x3f7d3a, x, 0.95, z, 5); } }
+}
+
+// ---------- Railway ----------
+function railway() {
+  const n = railPts.length;
+  for (let i = 0; i < n; i++) {
+    const [x, z] = railPts[i], [x2, z2] = railPts[(i + 1) % n], yaw = Math.atan2(x2 - x, z2 - z), y = terrainH(x, z), y2 = terrainH(x2, z2), len = Math.hypot(x2 - x, z2 - z);
+    W.box(2.9, 0.24, 0.55, 0x7a5236, x, y + 0.1, z, yaw);
+    for (const s of [-1, 1]) W.add(at(new THREE.BoxGeometry(0.16, 0.2, len + 0.08), (x + x2) / 2 + Math.cos(yaw) * s, (y + y2) / 2 + 0.3, (z + z2) / 2 - Math.sin(yaw) * s, yaw, -Math.atan2(y2 - y, len)), 0x8d97a5);
+  }
+  // little station by the road
+  const x = -52, z = 21.6;
+  W.box(16, 0.7, 4, 0xd9d4cc, x, 0.35, z); W.box(16, 0.1, 0.4, 0xffd21a, x, 0.72, z - 1.7); box(x - 8, x + 8, z - 2, z + 2, 0.75);
+  for (const s of [-1, 1]) W.cyl(0.14, 0.14, 3.6, 0xffffff, x + s * 6, 2.4, z + 0.8, 8);
+  W.box(15, 0.3, 4.2, 0x2a9d8f, x, 4.3, z + 0.2); W.box(15.4, 0.14, 4.6, XMAS ? 0xf4f8ff : 0xffffff, x, 4.5, z + 0.2); W.box(4, 0.2, 1, 0xb5651d, x, 1.15, z + 0.9);
+}
+
+// ---------- Soccer field and bowling lane ----------
+function soccerField() {
+  const s = soccer, cx = (s.x0 + s.x1) / 2, cz = (s.z0 + s.z1) / 2, w = s.x1 - s.x0, d = s.z1 - s.z0, L = 0xffffff;
+  for (let k = 0; k < 6; k++) W.box(w / 6, 0.08, d, k % 2 ? 0x4fae4c : 0x66c45a, s.x0 + (k + 0.5) * w / 6, 0.03, cz);
+  for (const e of [-1, 1]) { W.box(w, 0.1, 0.3, L, cx, 0.05, cz + e * d / 2); W.box(0.3, 0.1, d, L, cx + e * w / 2, 0.05, cz); }
+  W.box(0.3, 0.1, d, L, cx, 0.05, cz); W.add(at(new THREE.TorusGeometry(4.5, 0.15, 4, 40), cx, 0.06, cz, 0, Math.PI / 2), L);
+  for (const e of [-1, 1]) { // goals with a net
+    const x = cx + e * w / 2, gw = s.gz1 - s.gz0;
+    for (const z of [s.gz0, s.gz1]) { W.cyl(0.22, 0.22, 4.6, L, x, 2.3, z, 10); W.cyl(0.1, 0.1, 4.2, L, x + e * 2.6, 2.1, z, 6); circle(x, z, 0.4); }
+    W.box(0.44, 0.44, gw + 0.4, e < 0 ? 0xff4f6d : 0x2fb5ff, x, 4.6, cz);
+    for (let k = 0; k <= 12; k++) W.box(0.05, 4.2, 0.05, 0xdfe6ee, x + e * 2.6, 2.1, s.gz0 + gw * k / 12);
+    for (let k = 1; k <= 4; k++) W.box(0.05, 0.05, gw, 0xdfe6ee, x + e * 2.6, k, cz);
+    for (let k = 0; k <= 12; k++) W.add(at(new THREE.BoxGeometry(2.65, 0.05, 0.05), x + e * 1.3, 4.4, s.gz0 + gw * k / 12, 0, 0, -e * 0.13), 0xdfe6ee);
+  }
+}
+function bowlingLane() {
+  const l = lane, len = l.x1 - l.x0, cx = (l.x0 + l.x1) / 2;
+  for (let k = 0; k < 9; k++) W.box(len, 0.08, l.w / 9, k % 2 ? 0xe0a860 : 0xeebb78, cx, 0.03, l.z - l.w / 2 + (k + 0.5) * l.w / 9);
+  for (const s of [-1, 1]) { W.box(len, 0.35, 0.7, 0x3756e8, cx, 0.17, l.z + s * (l.w / 2 + 0.35)); for (let k = 0; k < 9; k++) P.sph(0.2, LIGHTS[k % 5], l.x0 + 3 + k * 8, 0.45, l.z + s * (l.w / 2 + 0.35)); }
+  for (let k = 0; k < 3; k++) for (const s of [-1, 1]) W.add(at(new THREE.BoxGeometry(3, 0.05, 0.7), l.x0 + 14 + k * 9, 0.09, l.z + s * 0.95, s * 0.7), 0xff4f6d); // arrows on the boards
+  // back wall that catches the pins
+  W.box(1, 8.6, l.w + 4, 0x3756e8, l.x1 + 3, 4.3, l.z); W.box(0.2, 5.4, l.w + 2, 0x1f2a5a, l.x1 + 2.45, 3, l.z);
+  for (const s of [-1, 1]) W.box(8, 3, 0.6, 0x3756e8, l.x1 - 1, 1.5, l.z + s * (l.w / 2 + 1.6));
+  box(l.x1 + 2.4, l.x1 + 3.6, l.z - l.w / 2 - 2, l.z + l.w / 2 + 2, 9);
+  W.add(at(new THREE.SphereGeometry(1.7, 20, 14), l.x0 - 2, 1.7, l.z - l.w / 2 - 3), 0x9b5cf6); circle(l.x0 - 2, l.z - l.w / 2 - 3, 1.7, 3);
 }
 
 // ---------- Race track ----------

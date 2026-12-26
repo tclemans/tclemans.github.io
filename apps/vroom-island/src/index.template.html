@@ -168,6 +168,34 @@ body.xmas #menu h1{-webkit-text-stroke-color:#1f8a4c}
 @media (max-width:560px){#job{bottom:auto;top:calc(max(10px,env(safe-area-inset-top)) + 140px);max-width:calc(100vw - 140px);font-size:16px}#job i{width:30px;height:30px}#raceHud{left:max(10px,env(safe-area-inset-left));transform:none;top:calc(max(10px,env(safe-area-inset-top)) + 96px)}#menu header{padding-right:64px;padding-left:64px}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition-duration:.01s!important}}
 @media (max-height:520px){#sheet{grid-template-columns:1fr 1fr;align-items:center;max-width:900px;border-radius:24px 24px 0 0;padding-top:10px}#menu h1{font-size:46px}.drv{width:48px;height:48px}.sw{width:32px;height:32px}#go{grid-column:1/-1}#carName{font-size:26px}.arrow{width:52px;height:52px}}
+/* stars pill: progress to the next car */
+#stars{overflow:hidden}#stars::after{content:"";position:absolute;left:0;bottom:0;height:5px;width:100%;transform-origin:left;transform:scaleX(var(--p,0));background:#22b14c;transition:transform .4s}#stars.all::after{display:none}
+#carBtn.gift{background:var(--yel);animation:fixwig .9s ease-in-out infinite}
+#go{position:relative;overflow:hidden}#go.locked{background:#8a93a8;box-shadow:0 7px 0 #5c6478;min-width:240px}#go.locked i{position:absolute;left:0;top:0;bottom:0;background:#e0a400}#go.locked b{position:relative}
+#go.shake{animation:nope .4s}@keyframes nope{25%{transform:translateX(-10px)}75%{transform:translateX(10px)}}
+/* sticker book */
+#bookBtn{position:fixed;top:max(10px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));pointer-events:auto}
+#bookC{position:absolute;right:-5px;bottom:-5px;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:var(--red);color:#fff;font-size:15px;font-weight:800;line-height:24px;text-align:center}
+#newSticker{position:fixed;left:50%;top:44%;transform:translate(-50%,-50%) scale(0) rotate(-40deg);display:grid;justify-items:center;gap:8px;pointer-events:none;transition:transform .45s cubic-bezier(.3,1.5,.5,1);z-index:6}
+#newSticker.on{transform:translate(-50%,-50%) scale(1) rotate(-6deg)}
+#newSticker svg{width:112px;height:112px;border-radius:50%;border:7px solid #fff;box-shadow:0 8px 18px rgba(0,0,0,.3)}
+#newSticker span{background:#fff;border-radius:14px;padding:2px 14px;font-weight:800;font-size:22px}
+#book{position:fixed;inset:0;display:none;place-items:center;padding:14px;background:rgba(20,26,40,.5);z-index:18}#book.on{display:grid}
+#book .card{background:#fff;border-radius:28px;width:min(760px,100%);max-height:100%;overflow:auto;padding:18px;touch-action:pan-y}
+#book header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+#book h2{margin:0;font-size:clamp(28px,6vw,38px);line-height:1}#bookN{font-weight:700;font-size:18px;color:#5a6075}
+#bookClose{background:#22b14c;color:#fff;border-radius:999px;font-weight:800;font-size:22px;padding:6px 24px 8px;box-shadow:0 5px 0 #137a31;flex:none}
+#bookGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:12px 8px}
+.stk{background:none;padding:0;display:grid;justify-items:center;align-content:start;gap:4px;font-size:14px;font-weight:600;line-height:1.15;color:#5a6075;touch-action:pan-y}
+.stk svg{width:78px;height:78px;border-radius:50%;filter:grayscale(1) opacity(.28)}
+.stk.got{color:var(--ink);font-weight:700}.stk.got svg{filter:none;box-shadow:0 0 0 4px #fff,0 4px 10px rgba(0,0,0,.3)}
+@media (max-width:560px) and (orientation:portrait){body.easy #job{top:calc(max(10px,env(safe-area-inset-top)) + 174px)}#toast{top:36%}#toast b{font-size:44px}#newSticker{top:43%}}
+@media (max-width:360px) and (orientation:portrait){.easyBtn{width:92px;height:92px}}
+@media (max-height:520px) and (orientation:landscape){
+ #sheet{position:absolute;right:0;top:0;bottom:0;width:46%;max-width:none;margin:0;grid-template-columns:1fr;align-content:center;gap:9px;border-radius:26px 0 0 26px;padding:10px max(14px,env(safe-area-inset-right)) 10px 14px}
+ #menu header{width:54%;padding:10px 60px 0}#menu h1{font-size:38px}#gear2{right:auto;left:max(10px,env(safe-area-inset-left));top:auto;bottom:14px}.sw{width:28px;height:28px}#go{font-size:28px}
+}
+@media (max-height:520px){#newSticker svg{width:78px;height:78px}#newSticker{top:38%}}
 </style>
 </head>
 <body>
@@ -197,12 +225,14 @@ body.xmas #menu h1{-webkit-text-stroke-color:#1f8a4c}
 <div id="ptSlot"></div>
 <div id="job"><i></i><span id="jobText"></span></div>
 <div id="toast"></div>
+<div id="newSticker" role="status"></div>
 
 <div id="menu">
   <header>
     <h1>Vroom <em>Island</em></h1>
     <div class="tag">Drive anywhere. Jump everything.</div>
   </header>
+  <button class="round" id="bookBtn" aria-label="Sticker book"><svg viewBox="0 0 32 32"><path d="M5 6c5-2 9-1 11 1 2-2 6-3 11-1v19c-5-2-9-1-11 1-2-2-6-3-11-1z" fill="#ff4f9a"/><path d="M16 7v19" stroke="#fff" stroke-width="2"/><path d="M10.500 10.500l1.400 2.900 3 .4-2.200 2.200.5 3.100-2.700-1.500-2.700 1.500.5-3.100-2.200-2.200 3-.4z" fill="#ffcc1a"/></svg><span id="bookC">0</span></button>
   <button class="round" id="gear2" aria-label="Grown-up settings: press and hold"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7zm8.9 5l-2-.4a7 7 0 01-.7 1.6l1.2 1.7-1.8 1.8-1.7-1.2a7 7 0 01-1.6.7l-.4 2h-2.6l-.4-2a7 7 0 01-1.6-.7l-1.7 1.2-1.8-1.8 1.2-1.7a7 7 0 01-.7-1.6l-2-.4v-2.6l2-.4a7 7 0 01.7-1.6L5.4 6.4l1.8-1.8 1.7 1.2a7 7 0 011.6-.7l.4-2h2.6l.4 2a7 7 0 011.6.7l1.7-1.2 1.8 1.8-1.2 1.7a7 7 0 01.7 1.6l2 .4z" fill="#8a93a8"/></svg></button>
   <div id="sheet">
     <div class="picker">
@@ -215,6 +245,8 @@ body.xmas #menu h1{-webkit-text-stroke-color:#1f8a4c}
     <button id="go">Let's drive!</button>
   </div>
 </div>
+
+<div id="book" role="dialog" aria-label="Sticker book"><div class="card"><header><div><h2>Sticker book</h2><span id="bookN"></span></div><button id="bookClose">Done</button></header><div id="bookGrid"></div></div></div>
 
 <div id="grown" role="dialog" aria-label="Grown-up settings"><div class="card"><h2>Grown-ups</h2><div id="grownBody"></div><button id="grownClose">Done</button></div></div>
 

@@ -32,6 +32,15 @@ function noise(dur, type = 'lowpass', f = 1200, vol = 0.3, f2 = 0, at = 0) {
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   s.connect(fl); fl.connect(g); g.connect(sfxG); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
 }
+// a buzzy voice through a filter, for animals and roars
+function voice(f0, f1, dur, cut, vol, at = 0) {
+  if (!ac) return;
+  const t = ac.currentTime + at, o = ac.createOscillator(), fl = ac.createBiquadFilter(), g = ac.createGain();
+  o.type = 'sawtooth'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  fl.type = 'lowpass'; fl.Q.value = 4; fl.frequency.setValueAtTime(cut * 0.5, t); fl.frequency.linearRampToValueAtTime(cut, t + dur * 0.35); fl.frequency.linearRampToValueAtTime(cut * 0.5, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.15); g.gain.setValueAtTime(vol, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(fl); fl.connect(g); g.connect(sfxG); o.start(t); o.stop(t + dur + 0.05);
+}
 const N = n => 440 * Math.pow(2, (n - 69) / 12);
 
 export const S = {
@@ -53,7 +62,20 @@ export const S = {
   firework() { noise(0.6, 'lowpass', 1800, 0.25, 200); [0, 1, 2, 3].forEach(i => noise(0.08, 'highpass', 3000, 0.08, 0, 0.15 + i * 0.09)); },
   click() { tone(660, 0.06, 'triangle', 0.12); },
   wash() { noise(0.4, 'bandpass', 900, 0.12, 1800); },
+  moo() { voice(150, 118, 0.9, 520, 0.3); },
+  baa() { for (let i = 0; i < 6; i++) voice(330 - i * 6, 300 - i * 6, 0.1, 1300, 0.16, i * 0.085); },
+  oink() { for (const at of [0, 0.2]) { voice(210, 320, 0.13, 900, 0.2, at); noise(0.1, 'bandpass', 700, 0.12, 1100, at); } },
+  cluck() { for (const at of [0, 0.13, 0.26]) voice(620, at > 0.2 ? 980 : 480, 0.09, 2200, 0.1, at); },
+  toot() { for (const at of [0, 0.32]) for (const f of [466, 587, 698]) tone(f, at ? 0.6 : 0.22, 'triangle', 0.09, 0, at); noise(0.7, 'highpass', 2500, 0.05); },
+  chuff() { noise(0.12, 'bandpass', 700, 0.05, 300); },
+  pins(n = 1) { for (let i = 0; i < n; i++) { tone(700 + Math.random() * 500, 0.09, 'triangle', 0.16, 300, i * 0.045); noise(0.06, 'highpass', 1800, 0.14, 0, i * 0.045); } },
+  kick() { tone(200, 0.16, 'sine', 0.4, 70); noise(0.08, 'lowpass', 1500, 0.2); },
+  poof() { noise(0.35, 'lowpass', 1600, 0.3, 200); tone(520, 0.2, 'sine', 0.08, 180); },
+  sticker() { [0, 4, 7, 12].forEach((n, i) => tone(N(79 + n), 0.16, 'sine', 0.13, 0, i * 0.07)); tone(N(96), 0.5, 'triangle', 0.07, 0, 0.3); },
   honk(kind) {
+    if (kind === 'roar') { voice(190, 62, 1.1, 700, 0.42); voice(120, 48, 1.1, 420, 0.3); noise(1.0, 'lowpass', 900, 0.22, 180); return; }
+    if (kind === 'rocket') { noise(1.2, 'bandpass', 250, 0.4, 2600); tone(90, 1.1, 'sawtooth', 0.1, 420); return; }
+    if (kind === 'truck') { for (const f of [185, 233, 277]) tone(f, 0.75, 'sawtooth', 0.055); return; }
     if (kind === 'siren') { if (!ac) return; const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; for (let i = 0; i < 4; i++) { o.frequency.setValueAtTime(i % 2 ? 760 : 980, t + i * 0.32); } g.gain.setValueAtTime(0.14, t); g.gain.setValueAtTime(0.14, t + 1.2); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.35); o.connect(g); g.connect(sfxG); o.start(t); o.stop(t + 1.4); return; }
     if (kind === 'wail') { tone(600, 0.7, 'triangle', 0.13, 1100); tone(1100, 0.7, 'triangle', 0.13, 600, 0.7); return; }
     if (kind === 'jingle') { [72, 76, 79, 76, 77, 74, 72].forEach((n, i) => tone(N(n + 12), 0.18, 'sine', 0.16, 0, i * 0.16)); return; }
@@ -70,7 +92,7 @@ function startEngine() {
 }
 export function engine(speed, throttle, on) {
   if (!eng) return;
-  const t = ac.currentTime, s = Math.abs(speed);
+  const t = ac.currentTime, s = Math.abs(speed); throttle = Math.abs(throttle);
   const gear = Math.min(4, Math.floor(s / 10)), rpm = (s - gear * 10) / 10;
   const base = 48 + gear * 9 + rpm * 38;
   eng.o1.frequency.setTargetAtTime(base, t, 0.05); eng.o2.frequency.setTargetAtTime(base * 0.5, t, 0.05);
@@ -82,8 +104,10 @@ export function engine(speed, throttle, on) {
 const TUNE = {
   beat: 0.24,
   mel: [[72, 1], [76, 1], [79, 1], [76, 1], [81, 1], [79, 1], [76, 2], [74, 1], [76, 1], [79, 1], [81, 1], [79, 4],
-    [72, 1], [76, 1], [79, 1], [76, 1], [81, 1], [79, 1], [76, 1], [72, 1], [74, 1], [76, 1], [74, 1], [71, 1], [72, 4]],
-  bass: [48, 45, 41, 43, 48, 45, 43, 48],
+    [72, 1], [76, 1], [79, 1], [76, 1], [81, 1], [79, 1], [76, 1], [72, 1], [74, 1], [76, 1], [74, 1], [71, 1], [72, 4],
+    [77, 2], [76, 1], [74, 1], [72, 2], [69, 2], [71, 1], [72, 1], [74, 1], [76, 1], [74, 4],
+    [77, 1], [79, 1], [81, 2], [79, 1], [77, 1], [76, 2], [74, 1], [72, 1], [71, 1], [74, 1], [72, 4]],
+  bass: [48, 45, 41, 43, 48, 45, 43, 48, 41, 45, 43, 43, 41, 48, 43, 48],
 };
 const JINGLE = {
   beat: 0.22,
