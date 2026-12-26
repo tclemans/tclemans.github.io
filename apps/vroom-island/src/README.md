@@ -14,6 +14,11 @@ node pack.js site ../index.html
 
 - `main.js`: game loop, driving physics, lighting and day/night, car jobs, race, power-ups, menus, touch and game-controller input; the play-time limit and countdown come from the site's shared `assets/playtime.js`
 - `world.js`: the island layout, ramps, buildings, school, bus stops, track and collectible spots
-- `cars.js`: the nine cars and six animal drivers, built from shapes in code
+- `cars.js`: the cars and animal drivers, built from shapes in code
 - `loft.js`: smooth curved car bodies made from cross-sections
 - `audio.js`: sound effects, engine, music and the talking voice
+- `toys.js`: farm animals, train, bowling, soccer, cones and snowmen
+- `assist.js`: the easy-mode helper that keeps to the road, steers around things and backs out when stuck
+- `stickers.js`: the sticker book's list and artwork
+
+Cars with `need` in `cars.js` are earned with that many stars.

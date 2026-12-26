@@ -9,6 +9,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import * as WD from './world.js';
 import { buildCar, addDriver, MODELS, PLAYABLE, PAINTS, DRIVERS } from './cars.js';
+import { createToys } from './toys.js';
+import { STICKERS, stickerSvg } from './stickers.js';
+import { assist, resetAssist } from './assist.js';
 import { A as AU, S, initAudio, engine, say, setMusic, setSound, suspend } from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -16,9 +19,12 @@ const TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in windo
 
 // ================= Saved settings =================
 const KEY = 'vroom-island-v1';
-const DEF = { car: 'racer', paint: -1, driver: 'puppy', stars: 0, golden: [], limit: 15, rest: 60, xmas: 'december', steer: TOUCH ? 'easy' : 'point', sound: true, music: true, voice: true, used: 0, restUntil: 0, races: 0, trophies: [0, 0, 0], sky: 'cycle', jobs: true, gfx: 'auto' };
+const DEF = { car: 'racer', paint: -1, driver: 'puppy', stars: 0, golden: [], limit: 15, rest: 60, xmas: 'december', steer: TOUCH ? 'easy' : 'point', sound: true, music: true, voice: true, used: 0, restUntil: 0, races: 0, trophies: [0, 0, 0], sky: 'cycle', jobs: true, gfx: 'auto', assist: true, stickers: [] };
 let ST = { ...DEF };
 try { Object.assign(ST, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { }
+const locked = id => ST.stars < (MODELS[id].need || 0);
+if (!MODELS[ST.car] || locked(ST.car)) ST.car = 'racer';
+if (!Array.isArray(ST.stickers)) ST.stickers = [];
 let saveT = 0;
 function save() { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch (e) { } }
 const XMAS = ST.xmas === 'always' || (ST.xmas === 'december' && new Date().getMonth() === 11);
@@ -32,7 +38,7 @@ const DPR = window.devicePixelRatio || 1;
 const FAST = ST.gfx === 'fast' || (ST.gfx !== 'best' && TOUCH && Math.min(screen.width, screen.height) < 500 && DPR < 2.5 && (navigator.hardwareConcurrency || 4) < 6);
 const Q = { level: 0, base: Math.min(DPR, FAST ? 1.25 : TOUCH ? 1.75 : 2) };
 renderer.setPixelRatio(Q.base); renderer.info.autoReset = false;
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = FAST ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.62;
 const scene = new THREE.Scene();
 renderer.setClearColor(0x9fd2ff);
@@ -43,7 +49,17 @@ const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 4000);
 const sky = new Sky(); sky.scale.setScalar(3500); scene.add(sky);
 const SU = sky.material.uniforms;
 // the sky writes alpha 0 so the glow pass can skip it (only lamps, windows and sirens glow)
-sky.material.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( texColor, 0.0 );'); };
+// without the glow pass the canvas itself would turn see-through (a white sky), so then it writes 1
+const SKY_A = { value: 0 };
+sky.material.onBeforeCompile = sh => {
+  sh.uniforms.uSkyA = SKY_A; sh.fragmentShader = 'uniform float uSkyA;\n' + sh.fragmentShader; 
+  // by day the scattering model washes out to white, so blend in a proper blue; sunrise and sunset stay as they are
+  sh.fragmentShader = sh.fragmentShader.replace('gl_FragColor = vec4( texColor, 1.0 );', `
+    float up = max(0.0, normalize(vWorldPosition - cameraPosition).y), dayK = smoothstep(0.1, 0.4, vSunDirection.y);
+    vec3 blue = mix(vec3(${XMAS ? '0.42, 0.85, 1.35' : '0.3, 0.78, 1.4'}), vec3(${XMAS ? '0.03, 0.3, 1.05' : '0.01, 0.24, 1.0'}), pow(smoothstep(0.0, 0.75, up), 0.6));
+    float sunK = max(0.0, dot(normalize(vWorldPosition - cameraPosition), vSunDirection));
+    blue += vec3(1.0, 0.9, 0.7) * (pow(sunK, 90.0) * 0.7 + pow(sunK, 2000.0) * 8.0);
+    gl_FragColor = vec4( mix(min(texColor, vec3(60.0)), blue, dayK), uSkyA );`); };
 SU.turbidity.value = XMAS ? 2.5 : 3.2; SU.rayleigh.value = XMAS ? 1.4 : 1.15; SU.mieCoefficient.value = 0.004; SU.mieDirectionalG.value = 0.82;
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envScene = new THREE.Scene(), envSky = new Sky(); envSky.scale.setScalar(1000); envScene.add(envSky);
@@ -387,7 +403,7 @@ if (XMAS) {
 
 // ================= Collectibles =================
 const starGeo = new THREE.ExtrudeGeometry(starShape(0.8, 0.36), { depth: 0.22, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 2 }); starGeo.center();
-const goldMat = new THREE.MeshStandardMaterial({ color: 0xffcc1a, emissive: 0x7a4b00, emissiveIntensity: 0.6, metalness: 0.55, roughness: 0.25 });
+const goldMat = new THREE.MeshStandardMaterial({ color: 0xffc400, emissive: 0xc97a00, emissiveIntensity: 0.6, metalness: 0.15, roughness: 0.25 });
 const stars = WD.spots.stars.map(p => ({ x: p[0], y: p[1], z: p[2], ox: p[0], oy: p[1], oz: p[2], on: true, t: 0 }));
 const starMesh = new THREE.InstancedMesh(starGeo, goldMat, stars.length); starMesh.castShadow = false; scene.add(starMesh);
 starMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -424,11 +440,11 @@ function carOpts(id, paintIx, driver) { const M = MODELS[id]; return { color: pa
 const START = { x: -127, z: 2.5, yaw: Math.PI / 2 };
 const P = { x: START.x, y: 0, z: START.z, yaw: START.yaw, speed: 0, vy: 0, grounded: true, air: 0, kx: 0, kz: 0, pitch: 0, roll: 0, yawRate: 0, trick: null, scale: 1, power: null, powerT: 0, boost: 0, squash: 0, inWater: false, wash: 0, sparkle: 0 };
 let car = null;
-function setPlayerCar() {
-  if (car) scene.remove(car.root);
+function setPlayerCar(keepJob) {
+  if (car) { scene.remove(car.root); car.root.traverse(o => { if (o.isMesh && o.parent === car.inner) o.geometry.dispose(); }); }
   car = buildCar(ST.car, carOpts(ST.car, ST.paint, ST.driver), mats);
   scene.add(car.root);
-  if (booted) { attachHeadlights(); clearJob(); }
+  if (booted) { attachHeadlights(); if (keepJob) placeParcel(); else clearJob(); }
 }
 let booted = false;
 setPlayerCar();
@@ -478,7 +494,7 @@ function unstick() {
   const q = nearestRoad(P.x, P.z); if (!q) return;
   const yaw = Math.cos(q[2] - P.yaw) >= 0 ? q[2] : q[2] + Math.PI; // keep roughly the way the car was facing
   Object.assign(P, { x: q[0], z: q[1], y: WD.groundAt(q[0], q[1]) + 0.3, yaw, speed: 0, vy: 0, kx: 0, kz: 0, pitch: 0, roll: 0, yawRate: 0, trick: null, air: 0 });
-  camYaw = yaw; stuckT = 0; $('btnFix').classList.remove('hint');
+  camYaw = yaw; stuckT = 0; resetAssist(); $('btnFix').classList.remove('hint');
   puff(P.x, P.y + 0.5, P.z, 0xffffff, 12, 3, 0.8); S.whoosh(); say('Back on the road!', true);
 }
 let stuckT = 0;
@@ -625,7 +641,33 @@ function toast(text, sub = '', ms = 1600, cls = '') {
   if (sub) { const s = document.createElement('span'); s.textContent = sub; toastEl.appendChild(s); }
   toastEl.className = 'show ' + cls; toastT = ms / 1000;
 }
-function setStars() { $('starN').textContent = ST.stars; }
+function setStars() { // the thin bar under the count fills up towards the next car
+  $('starN').textContent = ST.stars;
+  const next = PLAYABLE.find(id => MODELS[id].need > ST.stars), prev = Math.max(0, ...PLAYABLE.map(id => MODELS[id].need || 0).filter(n => n <= ST.stars));
+  $('stars').classList.toggle('all', !next); if (next) $('stars').style.setProperty('--p', (ST.stars - prev) / (MODELS[next].need - prev));
+}
+// ================= Sticker book =================
+let stickQ = [], stickT = 0;
+function sticker(id) {
+  if (state !== 'play' || ST.stickers.includes(id)) return;
+  ST.stickers.push(id); save(); stickQ.push(STICKERS.find(s => s.id === id));
+}
+function stickerTick(dt) {
+  if (stickT > 0) { stickT -= dt; if (stickT <= 0) $('newSticker').className = ''; return; }
+  if (!stickQ.length || toastT > 0) return; // wait for the big words to finish
+  const s = stickQ.shift(), all = ST.stickers.length === STICKERS.length && !stickQ.length;
+  $('newSticker').innerHTML = stickerSvg(s) + `<span>${all ? 'Sticker book full!' : 'New sticker!'}</span>`; $('newSticker').className = 'on'; stickT = 2.6; S.sticker();
+  if (all) { say('You filled the whole sticker book!', true); confettiAt(P.x, P.y + 2, P.z, 220); addStars(50); }
+}
+function renderBook() {
+  $('bookN').textContent = `${ST.stickers.length} of ${STICKERS.length}`; const g = $('bookGrid'); g.innerHTML = '';
+  for (const s of STICKERS) {
+    const got = ST.stickers.includes(s.id), b = document.createElement('button'); b.className = 'stk' + (got ? ' got' : ''); b.innerHTML = stickerSvg(s) + `<span>${got ? s.name : s.hint}</span>`;
+    b.onclick = () => { S.click(); say(got ? s.name + '!' : s.hint, true); }; g.appendChild(b);
+  }
+}
+$('bookBtn').onclick = () => { initAudio(); S.click(); renderBook(); $('book').className = 'on'; };
+$('bookClose').onclick = () => { S.click(); $('book').className = ''; };
 function setGold() { $('goldN').textContent = ST.golden.length + '/' + golden.length; }
 setStars(); setGold();
 
@@ -644,12 +686,17 @@ function hop() {
 function honk() {
   if (state !== 'play') return;
   const M = car.M, kind = M.honk || (car.id === 'police' ? 'wail' : 'horn');
-  S.honk(kind); pop(kind === 'jingle' ? '♪ ♫' : 'Beep beep!', P.x, P.y + 3.4, P.z, 'honk');
+  if (kind === 'rocket') { if (P.boost > 0.2 || R.st === 'count') return; P.boost = 1.1; }
+  if (kind === 'roar') shake = 0.3;
+  toys.honk();
+  S.honk(kind); pop({ jingle: '♪ ♫', roar: 'ROAR!', rocket: 'Blast off!', truck: 'Honk honk!' }[kind] || 'Beep beep!', P.x, P.y + 3.4, P.z, 'honk');
   // traffic hops out of the way a little
   for (const t of traffic) if (Math.hypot(t.x - P.x, t.z - P.z) < 18 && t.grounded) { t.vy = 7; t.grounded = false; }
 }
 function addStars(n, x, y, z) {
-  ST.stars += n; setStars(); $('stars').classList.remove('bump'); void $('stars').offsetWidth; $('stars').classList.add('bump');
+  const had = ST.stars; ST.stars += n; setStars();
+  const won = PLAYABLE.find(id => MODELS[id].need > had && MODELS[id].need <= ST.stars);
+  if (won) setTimeout(() => { toast('New car!', MODELS[won].name + ' is in your garage', 3200, 'gold'); say('You earned a new car! The ' + MODELS[won].name + '!', true); S.golden(); confettiAt(P.x, P.y + 2, P.z, 160); $('carBtn').classList.add('gift'); save(); }, 500); $('stars').classList.remove('bump'); void $('stars').offsetWidth; $('stars').classList.add('bump');
 }
 const POWERS = {
   rocket: { name: 'Rocket!', t: 5, col: '#ff6a2b' }, giant: { name: 'Giant car!', t: 9, col: '#9b5cf6' },
@@ -658,7 +705,7 @@ const POWERS = {
 let lastPower = '';
 function givePower() {
   let k; do k = pick(Object.keys(POWERS)); while (k === lastPower); lastPower = k;
-  P.power = k; P.powerT = POWERS[k].t; if (k === 'rocket') { P.boost = 5; S.whoosh(); }
+  sticker('power'); P.power = k; P.powerT = POWERS[k].t; if (k === 'rocket') { P.boost = 5; S.whoosh(); }
   S.power(); say(POWERS[k].name); toast(POWERS[k].name, '', 1300, 'pw');
   const b = $('power'); b.dataset.p = k; b.className = 'on'; b.style.setProperty('--c', POWERS[k].col);
 }
@@ -684,7 +731,7 @@ function startRace() {
   Object.assign(P, { x: x + 2, z: cz + 8, yaw: Math.PI, speed: 0, kx: 0, kz: 0, vy: 0, y: 0, power: null, boost: 0 }); $('power').className = '';
   P.lap = -1; P.idx = TN - 4;
   RACERS.forEach((r, i) => Object.assign(r, { x: x + [-6, -2, 6][i], z: cz + 8, yaw: Math.PI, speed: 0, kx: 0, kz: 0, lap: -1, idx: TN - 5, done: false, y: 0 }));
-  camYaw = Math.PI; S.beep(false); say('Race time! Ready?', true);
+  camYaw = Math.PI; resetAssist(); S.beep(false); say('Race time! Ready?', true);
   $('raceHud').className = 'on';
 }
 function updateRace(dt) {
@@ -717,7 +764,7 @@ function updateRace(dt) {
 }
 function finishRace(place) {
   R.lastLap = false;
-  ST.races++; ST.trophies[place - 1 > 2 ? 2 : place - 1]++; save();
+  sticker('race'); ST.races++; ST.trophies[place - 1 > 2 ? 2 : place - 1]++; save();
   S.cheer(); confettiAt(P.x, P.y + 2, P.z, 160);
   const words = ['You won!', 'Second place!', 'Third place!', 'Great racing!'][place - 1];
   say(words + (place > 1 ? ' Great racing!' : ''), true);
@@ -741,7 +788,7 @@ function updateRacers(dt) {
       let top = 17;
       if (racing && !r.done) {
         const gap = progressOf(r) - pp; // waypoints ahead of the player (3 m each)
-        top = 25 * r.skill * clamp(1 - gap / 40, 0.35, 1.12);
+        top = (ST.steer === 'easy' ? 17.2 * car.M.speed : 25) * r.skill * clamp(1 - gap / 40, 0.35, 1.12);
       } else if (r.done) top = 9;
       if (dist > 14) top = Math.min(top, 14);
       r.speed = damp(r.speed, top, 1.2, dt);
@@ -838,6 +885,11 @@ function updatePlayer(dt) {
   const easy = ST.steer === 'easy';
   if (easy && !(kUp || kDn || kL || kR) && state === 'play') {
     thr = 0.8; steer = (IN.eL ? 1 : 0) - (IN.eR ? 1 : 0);
+    if (ST.assist && !IN.joy && !locked && !PAD.on) {
+      const a = assist(P, car.rad * P.scale, dt, steer, R.st === 'run' || R.st === 'done');
+      if (a && a.rescue) { unstick(); return; }
+      if (a) { thr = a.thr; steer = a.steer; }
+    }
   }
   if (kUp || kDn || kL || kR) { thr = kUp ? 1 : kDn ? -1 : 0; steer = (kL ? 1 : 0) - (kR ? 1 : 0); }
   else if (IN.joy) {
@@ -885,7 +937,7 @@ function updatePlayer(dt) {
   if (hit > 9) { S.bonk(); shake = 0.25; burst(P.x + Math.sin(P.yaw) * 2, P.y + 1.5, P.z + Math.cos(P.yaw) * 2, 6, [0xffffff, 0xffd21a], 4, 0.3); pop(pick(['Bonk!', 'Oops!', 'Boing!']), P.x, P.y + 3, P.z); }
   // pads
   if (P.grounded) {
-    for (const b of WD.bouncePads) if (Math.hypot(P.x - b.x, P.z - b.z) < b.r && P.y < 1) { P.vy = 27; P.grounded = false; P.air = 0.01; S.boing(); b.sq = 1; pop('Boing!', P.x, P.y + 3, P.z, 'big'); say('Boing!'); }
+    for (const b of WD.bouncePads) if (Math.hypot(P.x - b.x, P.z - b.z) < b.r && P.y < 1) { P.vy = 27; P.grounded = false; P.air = 0.01; S.boing(); b.sq = 1; pop('Boing!', P.x, P.y + 3, P.z, 'big'); say('Boing!'); sticker('boing'); }
     for (const b of WD.boostPads) if (Math.abs(P.x - b.x) < 3.5 && Math.abs(P.z - b.z) < 3.5 && P.y < 1) { if (P.boost <= 0.2) { S.whoosh(); pop('Zoom!', P.x, P.y + 3, P.z); } P.boost = Math.max(P.boost, 1.3); }
   }
   if (P.power === 'bouncy' && P.grounded && P.speed > 3) { P.vy = 11; P.grounded = false; P.air = 0.01; S.boing(); }
@@ -896,20 +948,20 @@ function updatePlayer(dt) {
     P.squash = Math.min(1, landed / 18);
     if (landed > 13) { S.land(true); shake = Math.min(0.5, landed / 50); puff(P.x, P.y + 0.3, P.z, XMAS ? 0xffffff : 0xf0e6c8, 10, 5, 0.9); }
     else S.land(false);
-    if (wasAir > 1.1) { const w = pick(['Super jump!', 'Wow!', 'Awesome!', 'Big air!']); toast(w, '', 1100); say(w); addStars(2); burst(P.x, P.y + 1, P.z, 18); }
+    if (wasAir > 1.1) { const w = pick(['Super jump!', 'Wow!', 'Awesome!', 'Big air!']); toast(w, '', 1100); say(w); addStars(2); sticker('jump'); burst(P.x, P.y + 1, P.z, 18); }
     if (P.trick) { // landed mid-trick: just finish it smoothly
       P.trick = null;
     }
   }
   if (P.trick) {
     P.trick.t += dt / 0.75;
-    if (P.trick.t >= 1) { const w = pick(['Cool trick!', 'Wow!', 'Spin-tastic!', 'Amazing!']); pop(w, P.x, P.y + 3, P.z, 'big'); say(w); addStars(3); burst(P.x, P.y + 1, P.z, 16); P.trick = null; }
+    if (P.trick.t >= 1) { const w = pick(['Cool trick!', 'Wow!', 'Spin-tastic!', 'Amazing!']); pop(w, P.x, P.y + 3, P.z, 'big'); say(w); addStars(3); sticker('trick'); burst(P.x, P.y + 1, P.z, 16); P.trick = null; }
   }
   // water
   const surf = WD.surfaceAt(P.x, P.z);
   if ((surf === 'water' && P.y < -0.5) || (surf === 'pool' && P.y < 0.6)) {
     if (!P.wet && Math.abs(P.speed) > 4) { S.splash(); for (let k = 0; k < 18; k++) sparks.spawn(P.x, P.y + 0.5, P.z, rnd(-6, 6), rnd(5, 11), rnd(-6, 6), 0.8, 0.3, 0xbfeaff, 18); }
-    P.wet = true;
+    P.wet = true; if (surf === 'water') sticker('splash');
     if (Math.abs(P.speed) > 3 && Math.random() < 0.6) sparks.spawn(P.x + rnd(-1, 1), P.y + 0.3, P.z + rnd(-1, 1), rnd(-3, 3), rnd(3, 6), rnd(-3, 3), 0.6, 0.25, 0xd6f4ff, 18);
   } else P.wet = false;
   // dust on sand / dirt
@@ -920,7 +972,8 @@ function updatePlayer(dt) {
     if (!P.inWash) { P.inWash = true; S.wash(); pop('Bubbles!', P.x, P.y + 3, P.z, 'big'); }
     for (let k = 0; k < 3; k++) puffs.spawn(P.x + rnd(-2, 2), P.y + rnd(0.5, 2.5), P.z + rnd(-2, 2), rnd(-1, 1), rnd(0.5, 2), rnd(-1, 1), 1.4, rnd(0.25, 0.5), pick([0xffffff, 0xd6f4ff, 0xffd6f0]), -0.4, 0.3);
     P.sparkle = 6;
-  } else if (P.inWash) { P.inWash = false; toast('Squeaky clean!', '', 1200); say('Squeaky clean!'); S.ring(); }
+  } else if (P.inWash) { P.inWash = false; let c; do c = Math.random() * PAINTS.length | 0; while (c === ST.paint || (ST.paint < 0 && c === car.M.paint)); // out comes a freshly painted car
+    ST.paint = c; save(); setPlayerCar(true); toast('New colour!', 'Squeaky clean', 1400); say('Wow, a new colour!'); S.ring(); burst(P.x, P.y + 1.5, P.z, 26, [PAINTS[c], 0xffffff], 8, 0.35); sticker('wash'); }
   if (P.sparkle > 0) { P.sparkle -= dt; if (Math.random() < 0.3) sparks.spawn(P.x + rnd(-1.2, 1.2), P.y + rnd(0.6, 1.6), P.z + rnd(-1.2, 1.2), 0, 1, 0, 0.5, 0.18, 0xffffff, 0); }
   // power-ups tick
   if (P.power) {
@@ -963,6 +1016,7 @@ function updateCollect(dt, t) {
       S.star(starCombo++); comboT = 1.2; addStars(1); burst(P.x, P.y + 1.4, P.z, 6, [0xffd21a, 0xffffff], 5, 0.25);
       continue;
     }
+    if (state === 'menu' && Math.abs(s.x - P.x) < 14 && Math.abs(s.z - P.z) < 14) { _m4.makeScale(0, 0, 0); starMesh.setMatrixAt(i, _m4); continue; } // clear view of the car in the garage
     _e.set(0, t * 2.2 + i, 0); _q.setFromEuler(_e); _p.set(s.x, s.y + Math.sin(t * 2 + i) * 0.18, s.z); _s.setScalar(1);
     _m4.compose(_p, _q, _s); starMesh.setMatrixAt(i, _m4);
   }
@@ -972,7 +1026,7 @@ function updateCollect(dt, t) {
     if (!b.on) { b.t -= dt; if (b.t <= 0) b.on = true; else { _m4.makeScale(0, 0, 0); balMesh.setMatrixAt(i, _m4); continue; } }
     const by = b.y + Math.sin(t * 1.3 + i) * 0.4;
     const dx = P.x - b.x, dy = P.y + 1 - by, dz = P.z - b.z, rr = 2.4 * P.scale;
-    if (live && dx * dx + dy * dy + dz * dz < rr * rr + 2) { b.on = false; b.t = 30; S.pop(); confettiAt(b.x, by, b.z, 40); addStars(2); pop('Pop!', b.x, by + 1, b.z, 'big'); continue; }
+    if (live && dx * dx + dy * dy + dz * dz < rr * rr + 2) { b.on = false; b.t = 30; S.pop(); sticker('balloon'); confettiAt(b.x, by, b.z, 40); addStars(2); pop('Pop!', b.x, by + 1, b.z, 'big'); continue; }
     _e.set(Math.sin(t + i) * 0.1, 0, Math.cos(t * 0.8 + i) * 0.1); _q.setFromEuler(_e); _p.set(b.x, by, b.z); _s.setScalar(1);
     _m4.compose(_p, _q, _s); balMesh.setMatrixAt(i, _m4);
   }
@@ -991,7 +1045,7 @@ function updateCollect(dt, t) {
     g.s.rotation.y = t * 1.6; g.s.position.y = Math.sin(t * 2) * 0.3;
     const dx = P.x - g.p[0], dy = P.y + 1 - g.p[1], dz = P.z - g.p[2], rr = 3.6 * P.scale;
     if (live && dx * dx + dy * dy + dz * dz < rr * rr) {
-      g.found = true; g.grp.visible = false; ST.golden.push(g.i); save(); setGold();
+      g.found = true; g.grp.visible = false; ST.golden.push(g.i); save(); setGold(); sticker('gold');
       S.golden(); confettiAt(P.x, P.y + 2, P.z, 200); addStars(10);
       const all = ST.golden.length === golden.length;
       toast(all ? 'You found them all!' : 'Golden star!', all ? 'Every golden star on the island. Super star driver!' : `${g.name} · ${ST.golden.length} of ${golden.length}`, 2600, 'gold');
@@ -1003,7 +1057,7 @@ function updateCollect(dt, t) {
     r.m.rotation.z = t * 0.8;
     const dx = P.x - r.p[0], dy = P.y + 0.9 - r.p[1], dz = P.z - r.p[2];
     const along = dx * r.nx + dz * r.nz, side = Math.hypot(dx - along * r.nx, dz - along * r.nz, dy);
-    if (live && r.cd <= 0 && Math.abs(along) < 2.2 && side < r.r) { r.cd = 3; S.ring(); burst(r.p[0], r.p[1], r.p[2], 30); addStars(5); pop('Through the ring!', P.x, P.y + 3, P.z, 'big'); say('Ring!'); }
+    if (live && r.cd <= 0 && Math.abs(along) < 2.2 && side < r.r) { r.cd = 3; S.ring(); burst(r.p[0], r.p[1], r.p[2], 30); addStars(5); pop('Through the ring!', P.x, P.y + 3, P.z, 'big'); say('Ring!'); sticker('ring'); }
   }
 }
 
@@ -1052,6 +1106,8 @@ const mbase = document.createElement('canvas'); mbase.width = mbase.height = MAP
   c.moveTo(tx(0), tx(0)); c.lineTo(tx(245), tx(0)); c.moveTo(tx(0), tx(0)); c.lineTo(tx(0), tx(245)); c.moveTo(tx(92), tx(0)); c.lineTo(tx(92), tx(-60));
   c.stroke();
   c.lineWidth = 17 * MS; c.strokeStyle = '#6a6f80'; c.beginPath(); TP.forEach((p, i) => i ? c.lineTo(tx(p[0]), tx(p[1])) : c.moveTo(tx(p[0]), tx(p[1]))); c.closePath(); c.stroke();
+  { const f = WD.farm, k = WD.soccer, l = WD.lane; c.fillStyle = '#d9b77a'; c.fillRect(tx(f.x0), tx(f.z0), (f.x1 - f.x0) * MS, (f.z1 - f.z0) * MS); c.fillStyle = '#3f9e45'; c.fillRect(tx(k.x0), tx(k.z0), (k.x1 - k.x0) * MS, (k.z1 - k.z0) * MS); c.fillStyle = '#eebb78'; c.fillRect(tx(l.x0), tx(l.z - l.w / 2), (l.x1 - l.x0) * MS, l.w * MS); }
+  c.strokeStyle = '#7a5236'; c.lineWidth = 1.6; c.beginPath(); WD.railPts.forEach((p, i) => i ? c.lineTo(tx(p[0]), tx(p[1])) : c.moveTo(tx(p[0]), tx(p[1]))); c.closePath(); c.stroke();
   c.fillStyle = '#e8b04a'; for (const s of WD.solids) if (s.box && s.x1 - s.x0 > 6) c.fillRect(tx(s.x0), tx(s.z0), (s.x1 - s.x0) * MS, (s.z1 - s.z0) * MS);
   for (const r of WD.ramps) { c.fillStyle = '#' + r.col.toString(16).padStart(6, '0'); c.beginPath(); c.arc(tx(r.x + Math.sin(r.yaw) * r.len / 2), tx(r.z + Math.cos(r.yaw) * r.len / 2), 4, 0, 7); c.fill(); }
   // checkered race flag
@@ -1068,6 +1124,7 @@ function drawMap(t) {
   mctx.drawImage(mbase, 0, 0);
   for (const g of golden) if (!g.found) { mctx.fillStyle = '#ffcc1a'; mctx.strokeStyle = '#7a4b00'; mctx.lineWidth = 0.8; mctx.beginPath(); mctx.arc((g.p[0] + 280) * MS, (g.p[2] + 280) * MS, 3.2 + Math.sin(t * 5) * 0.6, 0, 7); mctx.fill(); mctx.stroke(); }
   for (const b of boxes) if (b.on) { mctx.fillStyle = '#ff4f9a'; mctx.fillRect((b.x + 280) * MS - 1.4, (b.z + 280) * MS - 1.4, 2.8, 2.8); }
+  for (const c of toys.train.cars) { mctx.fillStyle = '#e8262b'; mctx.beginPath(); mctx.arc((c.x + 280) * MS, (c.z + 280) * MS, 1.7, 0, 7); mctx.fill(); }
   mctx.restore();
   // player arrow in the middle, pointing where the car faces
   mctx.save(); mctx.translate(W2 / 2, W2 / 2); mctx.rotate(Math.PI - P.yaw);
@@ -1110,6 +1167,9 @@ function showMenu() {
 function renderMenu() {
   const id = PLAYABLE[menuState.i];
   $('carName').textContent = MODELS[id].name;
+  const lk = locked(id), need = MODELS[id].need; $('go').classList.toggle('locked', lk);
+  $('go').innerHTML = lk ? `<i style="width:${Math.round(ST.stars / need * 100)}%"></i><b>${ST.stars} / ${need} stars</b>` : "Let's drive!";
+  $('bookC').textContent = ST.stickers.length; $('carBtn').classList.remove('gift');
   const sw = $('paints'); sw.innerHTML = '';
   [-1, ...PAINTS.keys()].forEach(i => {
     const b = document.createElement('button'); b.className = 'sw' + (ST.paint === i ? ' sel' : '');
@@ -1138,9 +1198,11 @@ $('prevCar').onclick = () => { menuState.i = (menuState.i + PLAYABLE.length - 1)
 $('nextCar').onclick = () => { menuState.i = (menuState.i + 1) % PLAYABLE.length; ST.car = PLAYABLE[menuState.i]; S.click(); save(); setPlayerCar(); renderMenu(); };
 $('go').onclick = () => {
   initAudio(); if (checkRest()) return;
+  if (locked(ST.car)) { S.bonk(); $('go').classList.remove('shake'); void $('go').offsetWidth; $('go').classList.add('shake'); say(`Collect ${MODELS[ST.car].need - ST.stars} more stars to drive the ${MODELS[ST.car].name}!`, true); return; }
+  $('book').className = ''; resetAssist();
   state = 'play'; $('menu').className = ''; $('hud').className = 'on'; save();
   if (!J.kind) setTimeout(() => { if (state === 'play' && !J.kind) newJob(); }, 1500);
-  if (!started) { started = true; say("Let's go!", true); toast("Let's go!", TOUCH ? 'Touch and drag anywhere to drive' : 'Arrow keys to drive, space to jump', 2400); }
+  if (!started) { started = true; say("Let's go!", true); toast("Let's go!", TOUCH && ST.steer === 'easy' ? 'Hold an arrow to turn' : TOUCH ? 'Touch and drag anywhere to drive' : 'Arrow keys to drive, space to jump', 2400); }
   else say('Vroom!', true);
 };
 let started = false;
@@ -1172,13 +1234,14 @@ let needReload = false;
 const OPTS = [
   { k: 'jobs', label: 'Car jobs: deliver presents, fires, ice cream, bus (turn off for free driving)', opts: [['On', true], ['Off', false]] },
   { k: 'steer', label: 'Steering', opts: [['Easy buttons (little kids)', 'easy'], ['Point where to go', 'point'], ['Classic stick', 'classic']] },
+  { k: 'assist', label: 'Easy buttons: car keeps to the road and gets itself unstuck', opts: [['On', true], ['Off', false]] },
   { k: 'xmas', label: 'Christmas theme', opts: [['All of December', 'december'], ['Always on', 'always'], ['Off', 'off']], reload: true },
   { k: 'sound', label: 'Sounds', opts: [['On', true], ['Off', false]] },
   { k: 'music', label: 'Music', opts: [['On', true], ['Off', false]] },
   { k: 'voice', label: 'Talking voice', opts: [['On', true], ['Off', false]] },
   { k: 'sky', label: 'Time of day', opts: [['Day and night', 'cycle'], ['Always day', 'day'], ['Always night', 'night']] },
   { k: 'gfx', label: 'Graphics', opts: [['Automatic', 'auto'], ['Best', 'best'], ['Fast (older phones)', 'fast']], reload: true },
-  { k: 'reset', label: 'Progress', opts: [['Clear stars and golden stars', 1]], act: true },
+  { k: 'reset', label: 'Progress', opts: [['Clear stars, stickers and earned cars', 1]], act: true },
 ];
 function renderGrown() {
   const body = $('grownBody'); body.innerHTML = '';
@@ -1196,7 +1259,7 @@ function renderGrown() {
       if (!o.act && ST[o.k] === v) b.className = 'sel';
       b.onclick = () => {
         S.click();
-        if (o.k === 'reset') { ST.stars = 0; ST.golden = []; golden.forEach(g => { g.found = false; g.grp.visible = true; }); setStars(); setGold(); }
+        if (o.k === 'reset') { ST.stars = 0; ST.golden = []; ST.stickers = []; if (locked(ST.car)) { ST.car = 'racer'; menuState.i = 0; setPlayerCar(); } golden.forEach(g => { g.found = false; g.grp.visible = true; }); setStars(); setGold(); renderMenu(); }
         else {
           ST[o.k] = v; if (o.k === 'steer') setEasy(); if (o.reload) needReload = true;
           if (o.k === 'sound') setSound(v); if (o.k === 'music') setMusic(v); if (o.k === 'voice') AU.voice = v;
@@ -1214,7 +1277,7 @@ function renderGrown() {
 // ================= Resize / quality =================
 function resize() {
   const w = innerWidth, h = innerHeight;
-  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  renderer.setSize(w, h, false); camera.clearViewOffset(); camera.aspect = w / h; camera.updateProjectionMatrix();
   if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); if (bloomPass) bloomPass.resolution.set(w / 2, h / 2); }
   const ms = Math.round(map.getBoundingClientRect().width * Math.min(2, DPR)) || 220; map.width = map.height = ms;
 }
@@ -1240,7 +1303,9 @@ let last = performance.now(), T = 0, menuA = 0, ORB = null;
 function frame(now) {
   requestAnimationFrame(frame);
   if (state === 'rest' || document.hidden) { last = now; return; }
-  let dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
+  let dt = Math.max(0.001, Math.min(0.05, (now - last) / 1000)); last = now; T += dt;
+  const side = state !== 'play' && innerHeight <= 520 && innerWidth > innerHeight; // phones held sideways: the garage panel sits on the right, so slide the view left
+  if (side !== !!(camera.view && camera.view.enabled)) { if (side) camera.setViewOffset(innerWidth, innerHeight, innerWidth * 0.23, 0, innerWidth, innerHeight); else camera.clearViewOffset(); }
   if (state === 'play') {
     updatePlayer(dt); bumpCars(dt); updateCollect(dt, T); updateRace(dt); tickTime(dt);
     updateCamera(dt);
@@ -1276,12 +1341,13 @@ function frame(now) {
   }
   padButtons(); document.body.classList.toggle('playing', state === 'play' || state === 'paused');
   T_U.value = T; skyUpdate(dt); skyFollow();
-  updateFriends(dt); updateDucks(T); updateRobber(dt);
-  if (state === 'play') { updateJob(dt); fireworks(dt); }
+  updateFriends(dt); updateDucks(T); updateRobber(dt); toys.update(dt, state === 'play');
+  if (state === 'play') { updateJob(dt); fireworks(dt); stickerTick(dt); if (NIGHT) sticker('night'); }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) toastEl.className = ''; }
   if (state === 'play') drawMap(T);
   adapt(dt);
   frame2(); renderer.info.reset();
+  SKY_A.value = composer ? 0 : 1;
   if (composer) { gradePass.uniforms.uNight.value = 1 - DAYF; composer.render(dt); } else renderer.render(scene, camera);
 }
 
@@ -1462,7 +1528,7 @@ function fireworks(dt) {
 // ================= Robber raccoon =================
 const robber = (() => {
   const c = buildCar('bubble', { color: 0x5b616e, driver: 'raccoon', xmas: XMAS, shirt: 0x222222 }, mats); scene.add(c.root);
-  return { car: c, loop: LOOPS[0], s: LOOPS[0].total * 0.6, v: 0, x: 0, z: 0, y: 0, vy: 0, yaw: 0, grounded: true, air: 0, pitch: 0, roll: 0, yawRate: 0, speed: 0, away: 0, flee: 0, gone: 0 };
+  return { car: c, loop: LOOPS[0], s: LOOPS[0].total * 0.12, v: 0, x: 0, z: 0, y: 0, vy: 0, yaw: 0, grounded: true, air: 0, pitch: 0, roll: 0, yawRate: 0, speed: 0, away: 0, flee: 0, gone: 0 };
 })();
 function updateRobber(dt) {
   const r = robber;
@@ -1478,10 +1544,13 @@ function updateRobber(dt) {
   if (state === 'play' && d < car.rad * P.scale + r.car.rad + 0.4 && Math.abs(P.y - r.y) < 2.5) {
     r.gone = 7; S.cheer(); confettiAt(r.x, r.y + 1, r.z, 90); puff(r.x, r.y + 1, r.z, 0xffffff, 10, 4, 0.8);
     addStars(car.id === 'police' ? 8 : 5); toast('Got you, silly raccoon!', car.id === 'police' ? 'Great police work!' : 'He will be back for more tricks', 1800);
-    say('Got you, silly raccoon!', true);
+    say('Got you, silly raccoon!', true); sticker('raccoon');
     if (J.kind === 'police') jobDone(0);
   }
 }
+
+// ================= Farm, train, bowling, soccer =================
+const toys = createToys({ scene, mats, P, XMAS, car: () => car, pop, toast, say, puff, burst, confettiAt, addStars, sticker });
 
 // ================= Car jobs =================
 const J = { kind: null, phase: '', t: 0, target: null, items: [], n: 0, hp: 1, cool: 0 };
@@ -1534,10 +1603,10 @@ function makeParcel() {
 }
 function placeParcel() {
   if (!carried) return; const bb = car.body.geometry.boundingBox; car.inner.add(carried);
-  carried.position.set(0, bb.max.y + 0.02, car.M.drv[0] - (car.len > 5.5 ? 1.5 : 0.9));
+  if (car.M.carry) carried.position.set(0, ...car.M.carry); else carried.position.set(0, bb.max.y + 0.02, car.M.drv[0] - (car.len > 5.5 ? 1.5 : 0.9));
 }
 function jobDone(stars, msg, sub) {
-  S.golden(); addStars(stars); if (msg) { toast(msg, sub || '', 1800); say(msg, true); }
+  sticker('job'); S.golden(); addStars(stars); if (msg) { toast(msg, sub || '', 1800); say(msg, true); }
   J.cool = 2.2; beamG.visible = false; J.kind = null; setJobHud();
   setTimeout(() => { if (!J.kind && state !== 'menu') newJob(); }, 2200);
 }
@@ -1684,4 +1753,4 @@ $('loading').remove();
 booted = true; attachHeadlights(); skyUpdate(0); bakeEnv();
 if (!checkRest()) showMenu();
 requestAnimationFrame(frame);
-window.__game = { info: () => JSON.stringify({ ...renderer.info.render, q: Q.level, fx: FX }), fx: (ao, bl) => { if (aoPass) aoPass.enabled = ao; if (bloomPass) bloomPass.enabled = bl; }, bloomPass: () => bloomPass, P, ST, R, startRace, state: () => state, golden, setPlayer: (x, z, yaw) => { Object.assign(P, { x, z, yaw, y: WD.groundAt(x, z), speed: 0 }); camYaw = yaw; }, IN, hop, unstick, stuck: () => stuckT, roadPath, trailPts: () => trail.pts, arrow: () => arrow.visible + " " + arrow.position.y.toFixed(1) + " P " + P.y.toFixed(1) + " st " + state, J: () => J, newJob: () => newJob(), setCar: (id) => { ST.car = id; setPlayerCar(); }, orbit: (a, r, h, ly = 0.6) => { ORB = { a, r, h, ly }; } };
+window.__game = { toys, sticker, addStars, info: () => JSON.stringify({ ...renderer.info.render, q: Q.level, fx: FX }), fx: (ao, bl) => { if (aoPass) aoPass.enabled = ao; if (bloomPass) bloomPass.enabled = bl; }, bloomPass: () => bloomPass, P, ST, R, startRace, state: () => state, golden, setPlayer: (x, z, yaw) => { Object.assign(P, { x, z, yaw, y: WD.groundAt(x, z), speed: 0 }); camYaw = yaw; resetAssist(); }, IN, hop, unstick, stuck: () => stuckT, roadPath, trailPts: () => trail.pts, arrow: () => arrow.visible + " " + arrow.position.y.toFixed(1) + " P " + P.y.toFixed(1) + " st " + state, J: () => J, newJob: () => newJob(), setCar: (id) => { ST.car = id; setPlayerCar(); }, orbit: (a, r, h, ly = 0.6) => { ORB = { a, r, h, ly }; } };
